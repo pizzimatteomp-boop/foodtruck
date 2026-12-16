@@ -160,6 +160,14 @@ export function eLogin(url: string): boolean {
   return /iampe\.agenziaentrate\.gov\.it\/sam\/UI\/Login/i.test(url);
 }
 
+/**
+ * La risposta dice «sessione non aperta o scaduta»: 401, un rimando (3xx) oppure si è finiti sulla pagina di
+ * accesso o sulla home del portale. Dal 16/12/2026 le API di ivaservizi rimandano (302) a PortaleWeb/home.
+ */
+export function fuoriSessione(x: { stato: number; url: string }): boolean {
+  return x.stato === 401 || (x.stato >= 300 && x.stato < 400) || eLogin(x.url) || /\/PortaleWeb\/home/i.test(x.url);
+}
+
 function chiaviJson(testo: string): string | undefined {
   try {
     const v = JSON.parse(testo) as unknown;
@@ -325,6 +333,7 @@ export async function scegliMeStesso(t: Traccia, c: Credenziali): Promise<void> 
   let s = await t.chiama('Scelta «Me stesso» (JSON)', { url: `${R}/setUserChoice?${ts()}`, metodo: 'POST', json: scelta });
   if (s.stato >= 400) s = await t.chiama('Scelta «Me stesso» (modulo)', { url: `${R}/setUserChoice?${ts()}`, metodo: 'POST', modulo: scelta });
   const pronto = await t.chiama('Verifica scelta', { url: `${R}/fullTemplate?${ts()}`, metodo: 'GET', intestazioni: JSON_XHR });
+  if (fuoriSessione(s) || fuoriSessione(pronto)) throw new PortaleCambiato('Fatture e Corrispettivi non ha aperto la sessione dopo l\'accesso (rimanda al portale).');
   if (s.stato >= 400 || pronto.stato >= 400) throw new PortaleCambiato('La scelta dell\'utenza «Me stesso» non è riuscita.');
 }
 

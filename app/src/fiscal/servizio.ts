@@ -5,9 +5,13 @@
 import { leggiEsito, type DocumentoLetto } from './dco';
 import { ErroreServizio, RifiutoAgenzia, SessioneScaduta, type Richiesta, type Risposta, type Trasporto } from './trasporto';
 
-/** Il portale, se la sessione è scaduta, risponde con la pagina di accesso (HTML) o con 401/403. */
+/**
+ * Il portale, se la sessione è scaduta, risponde con 401/403, con la pagina di accesso (HTML) o, dal
+ * 16/12/2026, con un rimando (302) alla home del portale (PortaleWeb/home): la richiesta non è stata eseguita.
+ */
 export function eSessioneScaduta(r: Risposta): boolean {
-  return r.stato === 401 || r.stato === 403 || /\/sam\/UI\/Login/i.test(r.urlFinale ?? '')
+  return r.stato === 401 || r.stato === 403 || (r.stato >= 300 && r.stato < 400)
+    || /\/sam\/UI\/Login|\/PortaleWeb\/home/i.test(r.urlFinale ?? '')
     || (r.stato === 200 && /text\/html/i.test(r.tipo));
 }
 

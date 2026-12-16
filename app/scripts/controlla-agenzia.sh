@@ -36,9 +36,9 @@ controlla "/portale/ (rimando)" "301 $IVA/instr/InstradamentofcWeb/wizard" "$(cu
 controlla "pagina Fatture e Corrispettivi" 200 "$(codice "$IVA/instr/InstradamentofcWeb/home")"
 controlla "avvio Fatture (initLight)" 401 "$(codice -H "$JSON" "$IVA/instr/instradamento-fatture-rest/rs/initLight?to=FATBTB")"
 
-# 4. Scontrini (DCO) e fatture: senza sessione rispondono 401 / rimandano al portale.
-controlla "scontrini DCO (dati/fiscali)" 401 "$(codice -H "$JSON" "$IVA/ser/api/documenti/v1/doc/documenti/dati/fiscali")"
-controlla "adesione fatture" 401 "$(codice -H "$JSON" "$IVA/ser/api/fatture/v1/ul/me/adesione/stato")"
+# 4. Scontrini (DCO) e fatture: senza sessione rimandano (302) al portale (dal 16/12/2026; prima 401/403).
+controlla "scontrini DCO (dati/fiscali)" "302 $POR/PortaleWeb/home?to=FATBTB" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "$JSON" --max-time 30 "$IVA/ser/api/documenti/v1/doc/documenti/dati/fiscali")"
+controlla "adesione fatture" "302 $POR/PortaleWeb/home?to=FATBTB" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "$JSON" --max-time 30 "$IVA/ser/api/fatture/v1/ul/me/adesione/stato")"
 controlla "gettoni fatture (tokenB2BCookie)" "302 $POR/PortaleWeb/home?to=FATBTB" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H "$JSON" --max-time 30 "$IVA/cons/cons-services/sc/tokenB2BCookie/get")"
 
 # 5. Scarico delle fatture dal cassetto fiscale (app/src/fiscal/cassetto.ts, scegliMeStesso in portale.ts), senza sessione.
@@ -48,7 +48,7 @@ controlla "nuova pagina Fatture (wizard)" 200 "$(codice "$IVA/instr/Instradament
 controlla "scelta utenza (wizardTemplate)" 401 "$(codice -H "$JSON" "$IVA/instr/instradamento-fatture-rest/rs/wizardTemplate")"
 controlla "dati utente (infouser-fc)" 401 "$(codice -H "$JSON" "$IVA/instr/instradamento-fatture-rest/rs/infouser-fc")"
 controlla "scelta «Me stesso» (setUserChoice)" 403 "$(codice -X POST -H "$JSON" -H 'Content-Type: application/json' -d '{}' "$IVA/instr/instradamento-fatture-rest/rs/setUserChoice")"
-controlla "servizi IVA (PI2FC)" 403 "$(codice "$IVA/dp/PI2FC")"
+controlla "servizi IVA (PI2FC)" "302 $POR/PortaleWeb/home?to=FATBTB" "$(curl -s -o /dev/null -w '%{http_code} %{redirect_url}' --max-time 30 "$IVA/dp/PI2FC")"
 
 if [ $diff = 0 ]; then echo "Tutto come prima."; else echo "ATTENZIONE: il portale dell'Agenzia è cambiato."; fi
 exit $diff

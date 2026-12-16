@@ -2,7 +2,7 @@
  * Fatture ricevute dal cassetto fiscale (Fatture e Corrispettivi), dopo l'accesso al portale.
  * Vedi CLAUDE.md, «Fatture e Corrispettivi: cosa sappiamo». Solo lettura: elenco e scaricamento dei file.
  */
-import { intestazione, IVASERVIZI, ts, type RispostaWeb, type Traccia } from './portale';
+import { fuoriSessione, intestazione, IVASERVIZI, ts, type RispostaWeb, type Traccia } from './portale';
 
 /** Il portale accetta al massimo 93 giorni, estremi compresi (oltre risponde con un elenco vuoto, senza errore). */
 export const GIORNI_MASSIMI = 93;
@@ -39,15 +39,19 @@ export class ErroreCassetto extends Error {
   override name = 'ErroreCassetto';
 }
 
+const SCADUTA = 'La sessione del portale dell\'Agenzia è scaduta o non è stata aperta: premi di nuovo «Scarica dal cassetto fiscale».';
+
 async function codici(t: Traccia): Promise<Record<string, string>> {
   const r = await t.chiama('Codici per le fatture', { url: `${IVASERVIZI}/cons/cons-services/sc/tokenB2BCookie/get?${ts()}`, metodo: 'GET' });
   const b2b = intestazione(r.intestazioni, 'x-b2bcookie');
   const token = intestazione(r.intestazioni, 'x-token');
+  if (fuoriSessione(r)) throw new ErroreCassetto(SCADUTA);
   if (r.stato !== 200 || !b2b || !token) throw new ErroreCassetto(`Il cassetto fiscale non ha dato i codici di accesso (risposta ${r.stato}).`);
   return { 'x-b2bcookie': b2b, 'x-token': token, Accept: 'application/json, text/plain, */*' };
 }
 
 function leggiElenco(x: RispostaWeb): FatturaCassetto[] {
+  if (fuoriSessione(x)) throw new ErroreCassetto(SCADUTA);
   let j: { fatture?: unknown };
   try { j = JSON.parse(x.testo) as { fatture?: unknown }; } catch { throw new ErroreCassetto('Elenco delle fatture non leggibile.'); }
   if (x.stato !== 200 || !Array.isArray(j.fatture)) throw new ErroreCassetto(`Elenco delle fatture non disponibile (risposta ${x.stato}).`);
@@ -89,6 +93,7 @@ export async function scaricaFattura(t: Traccia, f: FatturaCassetto): Promise<{ 
     url: `${IVASERVIZI}/cons/cons-services/rs/fatture/file/${encodeURIComponent(f.chiave)}?tipoFile=FILE_FATTURA&download=1&${ts()}`,
     metodo: 'GET', intestazioni: { ...h, Accept: '*/*' }, binario: true,
   }, (x) => `${x.byte?.length ?? 0} byte`);
+  if (fuoriSessione(r)) throw new ErroreCassetto(SCADUTA);
   if (r.stato !== 200 || !r.byte?.length) throw new ErroreCassetto(`File della fattura n. ${f.numero} non scaricato (risposta ${r.stato}).`);
   const disp = intestazione(r.intestazioni, 'content-disposition') ?? '';
   const nome = (/filename\*?=(?:UTF-8'')?"?([^";]+)"?/i.exec(disp)?.[1] ?? '').replace(/[^\w.-]/g, '_').slice(0, 100);
