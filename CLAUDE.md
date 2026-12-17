@@ -152,6 +152,7 @@ Documento completo: «Super app VegMan · Fatture, ingredienti e food cost» (Cl
 - (fatto il 19/11/2026, vedi «Semilavorati fatti in fiera» sopra)
 - Lettura dell'incasso SumUp dall'API (chiave API SumUp, diversa dall'affiliate key) per la chiusura e l'abbinamento pagamento↔scontrino: «vedremo» (Matteo, 18/11/2026).
 - Riga a importo libero sul telefono (tastiera Android che copre il tastierino).
+- **Cassa sul tablet in orizzontale come sul telefono** (chiesto da Matteo il 18/12/2026, da fare al prossimo aggiornamento, non prima della prova di domenica 20/12): oggi a sinistra le righe dello scontrino hanno troppo poco spazio (tastierino piccolo sempre visibile) ed è scomodo controllarle prima di emettere. Volere: tastierino nascosto a richiesta («⌨ Importo» / «◀ Prodotti» come sul telefono) e **riquadro delle righe dello scontrino grande**; prodotti sempre a destra. Riguarda `stile.css` (regole da 700 px) e `cassa-corpo`/`cassa-scontrino` in `Cassa.tsx`; aggiornare le prove «cassa sul tablet».
 - Scontrini veri da più dispositivi: pronti dal 17/12/2026 (sessioni insieme provate, anti-doppioni per più casse); da provare in un evento vero con due casse.
 
 ## Vendite e movimenti di prodotto (deciso il 6/11/2026)
