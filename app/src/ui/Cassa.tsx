@@ -706,6 +706,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
           {chiusura && <ChiusuraCassa db={db} uid={uid} titolare={titolare} evento={evento} ambiente={modoVero ? 'agenzia' : 'simulatore'} occupata={!!attesa || righe.length > 0}
             inEmergenza={aperteEmergenza.length} onChiusa={onChiusa} />}
           {!modoVero && <label class="spunta"><input type="checkbox" checked={senzaRete} onChange={(e) => setSenzaRete(e.currentTarget.checked)} /> Prova senza rete (simulatore)</label>}
+          {cassa?.ambiente === 'agenzia' && <ControlloCollegamento cassa={cassa} />}
           {cassa && <InvioSospesoCassa cassa={cassa} occupato={occupato} onEsito={(testo, errore) => setAvviso({ testo, errore })} />}
           <RegistroEmergenza registro={registro} evento={evento.id} occupato={occupato} voceAMano={voceAMano} onEmetti={() => void emettiRegistro()} onRisolvi={risolvi} />
           <ScontriniEvento db={db} evento={evento.id} puoAnnullare={(s) => !!cassa && (cassa.ambiente === 'agenzia' ? s.ambiente === 'agenzia' : cassa.scontrini.some((x) => x.idtrx === s.idtrx && !x.annullato))} occupato={occupato} onAnnulla={(s) => void annulla(s)} onInvia={(s, q) => void invia(s, q)} onStampa={(s, q) => void stampaRicevuta(s, q)} />
@@ -934,6 +935,31 @@ function Stampante() {
  * di emergenza: si vede solo quando c'è. «Verifica» chiede all'Agenzia (vendite); annulli e resi si controllano
  * a mano sul portale e poi si chiude il sospeso. Finché resta, nessuno scontrino nuovo parte (anti-doppioni).
  */
+/** Prova di due casse con la stessa utenza Fisconline: sola lettura, nessuno scontrino. */
+function ControlloCollegamento({ cassa }: { cassa: CassaAgenzia }) {
+  const [esiti, setEsiti] = useState<string[]>([]);
+  const [lavoro, setLavoro] = useState(false);
+  async function controlla() {
+    setLavoro(true);
+    const ora = new Date().toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    let testo: string;
+    try {
+      testo = (await cassa.controllaSessione()) === 'valida'
+        ? `✅ ${ora} collegamento ancora valido (nessun nuovo accesso)`
+        : `🔁 ${ora} il collegamento era caduto: rifatto l'accesso`;
+    } catch (e) { testo = `❌ ${ora} non collegato: ${messaggioSicuro(e)}`; }
+    setEsiti((x) => [testo, ...x].slice(0, 6));
+    setLavoro(false);
+  }
+  return (
+    <div class="nuova" aria-label="Controllo collegamento">
+      <p class="nota">🔎 Controllo del collegamento all'Agenzia (sola lettura, nessuno scontrino).</p>
+      <button type="button" class="secondario piccolo" disabled={lavoro} onClick={() => void controlla()}>{lavoro ? 'Controllo…' : 'Controlla collegamento'}</button>
+      {esiti.length > 0 && <ul class="nota" aria-label="Esiti del controllo">{esiti.map((x, i) => <li key={i}>{x}</li>)}</ul>}
+    </div>
+  );
+}
+
 function InvioSospesoCassa({ cassa, occupato, onEsito }: { cassa: CassaProva | CassaAgenzia; occupato: boolean; onEsito: (testo: string, errore: boolean) => void }) {
   const [sospeso, setSospeso] = useState<InvioSospeso | null>(null);
   const [conferma, setConferma] = useState(false);

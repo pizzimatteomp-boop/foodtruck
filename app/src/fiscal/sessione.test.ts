@@ -47,3 +47,19 @@ describe('sessione scaduta col nuovo rimando del portale', () => {
     expect((e as Error).message).toMatch(/sessione del portale/);
   });
 });
+
+describe('controllo del collegamento (prova di due casse)', () => {
+  const dati = { stato: 200, tipo: 'application/json', corpo: { identificativiFiscali: { partitaIva: '00000000000', codiceFiscale: 'X' }, altriDatiIdentificativi: { nome: 'A', cognome: 'B', indirizzo: 'Via', cap: '00100', comune: 'Roma', provincia: 'RM' } } };
+  it('«valida» se la sessione regge, «riaperta» se l\'altro dispositivo l\'ha chiusa', async () => {
+    const { collegaAgenzia } = await import('./cassaAgenzia');
+    const { archivioInMemoria } = await import('./emissione');
+    let chiusa = false;
+    const t: Trasporto = { invia: async () => (chiusa ? rimando : dati) };
+    const tr = conRiaccesso(t, async () => { chiusa = false; });
+    const c = await collegaAgenzia(tr, archivioInMemoria());
+    expect(await c.controllaSessione()).toBe('valida');
+    chiusa = true; // l'altro dispositivo ha fatto l'accesso
+    expect(await c.controllaSessione()).toBe('riaperta');
+    expect(await c.controllaSessione()).toBe('valida');
+  });
+});

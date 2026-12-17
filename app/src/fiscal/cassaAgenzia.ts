@@ -71,7 +71,7 @@ export class CassaAgenzia {
     readonly cedente: Cedente,
     private readonly adesso: () => Date = () => new Date(),
     /** Per rinnovare la sessione prima che scada (vedi RINNOVA_DOPO_MS). */
-    private readonly sessione?: Pick<TrasportoConRiaccesso, 'eta' | 'rinnova'>,
+    private readonly sessione?: Pick<TrasportoConRiaccesso, 'eta' | 'rinnova'> & Partial<Pick<TrasportoConRiaccesso, 'riaccessi'>>,
   ) {}
 
   vendi(righe: RigaCassa[], pagamento: 'contanti' | 'elettronico'): Promise<EsitoEmissione> {
@@ -100,6 +100,16 @@ export class CassaAgenzia {
    * Tiene viva la sessione: dopo 100 minuti dall'accesso la rinnova (scade a circa 2 ore anche se usata),
    * altrimenti una lettura leggera (che rifà l'accesso da sola se fosse scaduta).
    */
+  /**
+   * Controllo di sola lettura (prova di due casse con la stessa utenza): legge i dati dell'esercente e dice
+   * se la sessione aperta da questo dispositivo era ancora valida o se è servito un nuovo accesso.
+   */
+  async controllaSessione(): Promise<'valida' | 'riaperta'> {
+    const prima = this.sessione?.riaccessi?.() ?? 0;
+    await this.servizio.datiFiscali();
+    return (this.sessione?.riaccessi?.() ?? 0) > prima ? 'riaperta' : 'valida';
+  }
+
   async mantieniViva(): Promise<'rinnovata' | 'viva'> {
     if (this.sessione && this.sessione.eta(this.adesso().getTime()) >= RINNOVA_DOPO_MS) {
       await this.sessione.rinnova();
