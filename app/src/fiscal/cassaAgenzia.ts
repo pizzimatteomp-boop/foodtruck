@@ -4,7 +4,7 @@
  * Gli scontrini veri partono solo dopo che il titolare ha attivato «Agenzia vera» all'apertura della cassa.
  */
 import { documentoAnnullo, documentoVendita, type Cedente } from './dco';
-import { chiudiSospesoAMano, emettiVendita, inviaAnnulloReso, verificaSospeso, type ArchivioInvii, type EsitoEmissione } from './emissione';
+import { chiudiSospesoAMano, emettiVendita, inviaAnnulloReso, verificaSospeso, type AltreCasse, type ArchivioInvii, type EsitoEmissione } from './emissione';
 import type { RigaCassa } from './prova';
 import { eSessioneScaduta, ServizioDCO } from './servizio';
 import { SessioneScaduta, type Richiesta, type Risposta, type Trasporto } from './trasporto';
@@ -82,7 +82,7 @@ export class CassaAgenzia {
       pagamenti: pagamento === 'contanti' ? { contanti: totale } : { elettronico: totale },
       quando: this.adesso(),
     });
-    return emettiVendita(this.servizio, this.archivio, doc, this.adesso());
+    return emettiVendita(this.servizio, this.archivio, doc, this.adesso(), this.altre);
   }
 
   /** Annullo totale: il documento originale si rilegge dall'Agenzia (vale per ogni scontrino vero, anche di altri giorni). */
@@ -91,7 +91,9 @@ export class CassaAgenzia {
     return inviaAnnulloReso(this.servizio, this.archivio, documentoAnnullo({ cedente: this.cedente, originale, quando: this.adesso() }), this.adesso());
   }
 
-  verifica(): Promise<EsitoEmissione | null> { return verificaSospeso(this.servizio, this.archivio); }
+  verifica(): Promise<EsitoEmissione | null> { return verificaSospeso(this.servizio, this.archivio, this.altre); }
+  /** Altre casse sullo stesso evento: la cassa le guarda prima di attribuirsi uno scontrino dopo una risposta persa. */
+  altre?: AltreCasse;
   sospeso() { return this.archivio.sospeso(); }
   chiudiAMano() { return chiudiSospesoAMano(this.archivio); }
   /** PDF del documento commerciale (da allegare a WhatsApp/email). */

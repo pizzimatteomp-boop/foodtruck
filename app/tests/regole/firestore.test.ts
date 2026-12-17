@@ -173,6 +173,21 @@ describe('anagrafiche, acquisti, eventi', () => {
   });
 });
 
+describe('più casse: archivio comune per l\'anti-doppioni', () => {
+  it('la cassa vede gli scontrini registrati dalle altre casse dell\'evento', async () => {
+    const { altreCasse } = await import('../../src/cassa/archivio.db');
+    await assertSucceeds(registra('anna', { idtrx: '900', ambiente: 'agenzia', evento: 'ev-due', cassa: 'Tablet', giorno: '2026-12-17' }));
+    const telefono = altreCasse(db('anna'), 'ev-due', 'Telefono', () => '2026-12-17');
+    expect(await telefono.registrato('900')).toBe(true);
+    expect(await telefono.registrato('901')).toBe(false);
+    expect(await telefono.attive()).toBe(true);
+    // la stessa cassa, un altro giorno o un altro evento: nessun'altra cassa attiva
+    expect(await altreCasse(db('anna'), 'ev-due', 'Tablet', () => '2026-12-17').attive()).toBe(false);
+    expect(await altreCasse(db('anna'), 'ev-due', 'Telefono', () => '2026-12-18').attive()).toBe(false);
+    expect(await altreCasse(db('anna'), 'ev-altro', 'Telefono', () => '2026-12-17').attive()).toBe(false);
+  });
+});
+
 describe('scontrini: si registrano e basta', () => {
   it('la cassa registra una vendita firmata, col suo id', async () => {
     await assertSucceeds(registra('anna'));

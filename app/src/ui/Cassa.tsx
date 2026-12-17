@@ -22,7 +22,7 @@ import { RifiutoAgenzia, SessioneScaduta } from '../fiscal/trasporto';
 import type { Prodotto } from '../foodcost/modello';
 import { euro } from './formato';
 import { nomeCassa, riepilogo, scontrinoAnnullo, scontrinoVendita, type ScontrinoArchivio } from '../cassa/archivio';
-import { registraScontrino, useScontriniEvento } from '../cassa/archivio.db';
+import { altreCasse, registraScontrino, useScontriniEvento } from '../cassa/archivio.db';
 import { nomeMovimento, preparaMovimenti, riepilogoMovimenti, TIPI_MOVIMENTO, type TipoMovimento } from '../cassa/movimenti';
 import { registraMovimenti, useMovimentiEvento } from '../cassa/movimenti.db';
 import { apri as apriCassa, centesimi, differenze, fondoProposto, preparaQuadratura, type Apertura } from '../cassa/quadratura';
@@ -287,7 +287,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
     }
     let vivo = true;
     setCollegamento({ stato: 'collego' });
-    collegaCassaVera().then((c) => { scrivi(ESERCENTE, JSON.stringify(esercenteDa(c.cedente))); if (vivo) { setCassa(c); setCollegamento({ stato: 'ok' }); } })
+    collegaCassaVera().then((c) => { c.altre = altreCasse(db, evento.id, leggiNomeCassa(), oggi); scrivi(ESERCENTE, JSON.stringify(esercenteDa(c.cedente))); if (vivo) { setCassa(c); setCollegamento({ stato: 'ok' }); } })
       .catch((e: unknown) => { if (vivo) setCollegamento({ stato: 'errore', testo: messaggioSicuro(e) }); });
     return () => { vivo = false; };
   }, [tentativo]);

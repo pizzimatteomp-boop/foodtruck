@@ -79,16 +79,45 @@ export function corrisponde(letto: DocumentoLetto & { documentoCommerciale: { da
 }
 
 /**
+ * Più casse con la stessa utenza (provato il 17/12/2026: le sessioni convivono). L'«ultima vendita» dell'Agenzia
+ * può allora essere di un'altra cassa, anche identica (stesse righe, stesso giorno): non va presa per la nostra.
+ * Ogni cassa registra i suoi scontrini nell'archivio comune subito dopo l'emissione.
+ */
+export interface AltreCasse {
+  /** Lo scontrino è già nell'archivio comune (quindi l'ha emesso un'altra cassa, non è il nostro invio perso)? */
+  registrato(idtrx: string): Promise<boolean>;
+  /** Ci sono altre casse che emettono scontrini veri sullo stesso evento? Se no, nessuna attesa. */
+  attive(): Promise<boolean>;
+  attendi(ms: number): Promise<void>;
+}
+
+/** Tempo lasciato alle altre casse per registrare lo scontrino appena emesso, prima di attribuirlo a noi. */
+export const ATTESA_ALTRE_CASSE_MS = 8000;
+
+/** L'ultima vendita indicata dall'Agenzia è di un'altra cassa? (si controlla, se ce ne sono, anche dopo un'attesa) */
+async function diAltraCassa(idtrx: string, altre?: AltreCasse): Promise<boolean> {
+  if (!altre) return false;
+  if (await altre.registrato(idtrx)) return true;
+  if (!(await altre.attive())) return false;
+  await altre.attendi(ATTESA_ALTRE_CASSE_MS);
+  return altre.registrato(idtrx);
+}
+
+/**
  * Chiarisce un invio in sospeso. Risultato: emesso (con i dati recuperati), non emesso,
  * oppure ancora in sospeso (rete giù, o annullo/reso da verificare a mano).
  */
-export async function verificaSospeso(s: ServizioDCO, a: ArchivioInvii): Promise<EsitoEmissione | null> {
+export async function verificaSospeso(s: ServizioDCO, a: ArchivioInvii, altre?: AltreCasse): Promise<EsitoEmissione | null> {
   const x = await a.sospeso();
   if (!x) return null;
   if (x.tipo !== 'V') throw new InvioInSospeso(x);
   let ultima: DocumentoLetto | null;
   try { ultima = await s.ultimaVendita(); } catch { throw new InvioInSospeso(x); }
   if (ultima && ultima.idtrx !== x.idtrxPrecedente && corrisponde(ultima, x.impronta)) {
+    // Identica ma registrata da un'altra cassa: non è la nostra; non si può dedurre nulla → verifica a mano.
+    let altra: boolean;
+    try { altra = await diAltraCassa(ultima.idtrx, altre); } catch { throw new InvioInSospeso(x); }
+    if (altra) throw new InvioInSospeso(x);
     await a.salvaUltimaEmessa(ultima.idtrx);
     await a.togliSospeso();
     return { stato: 'recuperato', idtrx: ultima.idtrx, progressivo: ultima.datiTrasmissione.numeroProgressivo };
@@ -102,7 +131,7 @@ export async function verificaSospeso(s: ServizioDCO, a: ArchivioInvii): Promise
   throw new InvioInSospeso(x);
 }
 
-export async function emettiVendita(s: ServizioDCO, a: ArchivioInvii, documento: DocumentoVendita, quando = new Date()): Promise<EsitoEmissione> {
+export async function emettiVendita(s: ServizioDCO, a: ArchivioInvii, documento: DocumentoVendita, quando = new Date(), altre?: AltreCasse): Promise<EsitoEmissione> {
   const vecchio = await a.sospeso();
   if (vecchio) throw new InvioInSospeso(vecchio);
   const sospeso: InvioSospeso = { tipo: 'V', impronta: improntaDocumento(documento), idtrxPrecedente: await a.ultimaEmessa(), creatoIl: quando.toISOString() };
@@ -115,7 +144,7 @@ export async function emettiVendita(s: ServizioDCO, a: ArchivioInvii, documento:
   } catch (e) {
     if (e instanceof RifiutoAgenzia || e instanceof SessioneScaduta) { await a.togliSospeso(); throw e; }
     if (e instanceof ErroreRete || e instanceof ErroreServizio) {
-      const r = await verificaSospeso(s, a);
+      const r = await verificaSospeso(s, a, altre);
       if (r) return r;
       throw new NonEmesso();
     }

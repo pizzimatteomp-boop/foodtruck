@@ -4,7 +4,7 @@ import {
 } from './emissione';
 import { ServizioDCO } from './servizio';
 import { SimulatoreAgenzia, type Guasto } from './simulatore';
-import { ErroreServizio, RifiutoAgenzia, SessioneScaduta, type Trasporto } from './trasporto';
+import { ErroreRete, ErroreServizio, RifiutoAgenzia, SessioneScaduta, type Trasporto } from './trasporto';
 
 // Dati inventati: nessuno scontrino vero, tutto sul simulatore.
 const CEDENTE: Cedente = { partitaIva: '00000000000', codiceFiscale: 'XXXXXX00X00X000X', nome: 'PROVA', cognome: 'PROVA', indirizzo: 'VIA PROVA 1', cap: '00000', comune: 'PROVA', provincia: 'XX', nazione: 'IT' };
@@ -236,5 +236,64 @@ describe('casi rari', () => {
     const doc = vendita();
     doc.documentoCommerciale.vendita[0]!.importo = '1.00';
     await expect(s.invia(doc)).rejects.toThrow('Pagamenti diversi');
+  });
+});
+
+describe('più casse con la stessa utenza (anti-doppioni)', () => {
+  const ATTESE: number[] = [];
+  /** Archivio comune finto: gli idtrx già registrati dalle casse. */
+  const altre = (registrati: Set<string>, attive = true, durante?: () => void) => ({
+    registrato: async (id: string) => registrati.has(id),
+    attive: async () => attive,
+    attendi: async (ms: number) => { ATTESE.push(ms); durante?.(); },
+  });
+
+  it('pericolo evitato: invio perso NON emesso + vendita identica dell\'altra cassa → non la prende per sua', async () => {
+    const sim = new SimulatoreAgenzia();
+    const b = new ServizioDCO(sim);
+    const registrati = new Set<string>();
+    // la richiesta della cassa A non arriva; intanto la cassa B emette e registra «1 Kebab» identico
+    const rotto: Trasporto = { invia: async (r) => {
+      if (r.metodo === 'POST') { const x = await b.invia(vendita()); registrati.add(x.idtrx); throw new ErroreRete('cade'); }
+      return sim.invia(r);
+    } };
+    const a = archivioInMemoria();
+    await expect(emettiVendita(new ServizioDCO(rotto), a, vendita(), QUANDO, altre(registrati))).rejects.toBeInstanceOf(InvioInSospeso);
+    expect(sim.documenti).toHaveLength(1); // solo quello di B
+    expect(a.stato.sospeso).not.toBeNull(); // resta da verificare: la cassa A non si attribuisce lo scontrino di B
+    // senza il controllo delle altre casse lo avrebbe preso per suo
+    const a2 = archivioInMemoria();
+    expect((await emettiVendita(new ServizioDCO(rotto), a2, vendita(), QUANDO)).stato).toBe('recuperato');
+  });
+
+  it('l\'altra cassa registra durante l\'attesa: non la prende per sua', async () => {
+    const sim = new SimulatoreAgenzia();
+    const registrati = new Set<string>();
+    const id = (await new ServizioDCO(sim).invia(vendita())).idtrx; // B ha emesso ma non ha ancora registrato
+    sim.guasta('rete-prima'); // l'invio di A non arriva
+    const a = archivioInMemoria();
+    await expect(emettiVendita(new ServizioDCO(sim), a, vendita(), QUANDO, altre(registrati, true, () => registrati.add(id)))).rejects.toBeInstanceOf(InvioInSospeso);
+  });
+
+  it('risposta persa ma emesso davvero, nessun\'altra cassa l\'ha registrato: recuperato dopo l\'attesa', async () => {
+    const { sim, s, a } = prepara();
+    ATTESE.length = 0;
+    sim.guasta('rete-dopo');
+    const r = await emettiVendita(s, a, vendita(), QUANDO, altre(new Set()));
+    expect(r.stato).toBe('recuperato');
+    expect(ATTESE).toEqual([8000]);
+    expect(sim.documenti).toHaveLength(1);
+  });
+
+  it('una sola cassa: nessuna attesa, come prima; archivio non leggibile → resta da verificare', async () => {
+    const { sim, s, a } = prepara();
+    ATTESE.length = 0;
+    sim.guasta('rete-dopo');
+    expect((await emettiVendita(s, a, vendita(), QUANDO, altre(new Set(), false))).stato).toBe('recuperato');
+    expect(ATTESE).toEqual([]);
+    const p = prepara();
+    p.sim.guasta('rete-dopo');
+    const rotta = { registrato: async () => { throw new Error('offline'); }, attive: async () => true, attendi: async () => undefined };
+    await expect(emettiVendita(p.s, p.a, vendita(), QUANDO, rotta)).rejects.toBeInstanceOf(InvioInSospeso);
   });
 });
