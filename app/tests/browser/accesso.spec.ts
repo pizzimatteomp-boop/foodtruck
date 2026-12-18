@@ -676,22 +676,34 @@ test('cassa come Billy: quantità con ×, importo libero, contanti; importo digi
   await cassa.getByRole('button', { name: 'Chiudi cassa' }).click();
   const chiusura = cassa.getByRole('form', { name: 'Chiusura cassa' });
   await expect(chiusura).toContainText('fondo 50,00 €');
-  await chiusura.getByLabel('Contanti contati (fondo compreso)').fill('50');
   await chiusura.getByRole('button', { name: 'Registra chiusura' }).click();
   await expect(chiusura.getByRole('alert')).toContainText('svuota lo scontrino');
   await chiudiMenu();
   await righe.getByRole('button', { name: /^Togli uno/ }).click();
   await apriMenu();
   await cassa.getByRole('button', { name: 'Chiudi cassa' }).click();
-  await chiusura.getByLabel('Contanti contati (fondo compreso)').fill('50');
-  await chiusura.getByLabel('Carta (POS): totale del lettore').fill('abc');
-  await chiusura.getByRole('button', { name: 'Registra chiusura' }).click();
-  await expect(chiusura.getByRole('alert')).toContainText('Carta (POS): scrivi un importo');
-  await chiusura.getByLabel('Carta (POS): totale del lettore').fill('');
+  // chiusura in due passi: prima si chiude (senza contare)…
   await chiusura.getByLabel('Nota').fill('resto sbagliato?');
   page.once('dialog', (d) => void d.accept());
   await chiusura.getByRole('button', { name: 'Registra chiusura' }).click();
-  await expect(apri.getByRole('status')).toContainText('Cassa chiusa. Differenze: contanti −4,00 €, carta 0,00 €.');
+  await expect(apri.getByRole('status').first()).toContainText('Cassa chiusa ✅ Ora conta contanti e carta');
+  // …poi si conta, anche più tardi: la chiusura resta «da contare» (anche negli Avvisi)
+  const daContare = page.getByRole('region', { name: 'Casse da contare' });
+  await expect(daContare).toContainText('Casse da contare · 1');
+  await page.goto('/#/avvisi');
+  await expect(page.getByRole('list', { name: 'Da fare' })).toContainText(/🧮 Cassa da contare: Sagra di prova · Furgone · chiusa il \d\d\/\d\d\/2026/);
+  await page.goto('/#/vendi');
+  const conta = daContare.getByRole('form', { name: 'Conta Furgone' });
+  await conta.getByLabel('Contanti contati (fondo compreso)').fill('50');
+  await conta.getByLabel('Carta (POS): totale del lettore').fill('abc');
+  await conta.getByRole('button', { name: 'Registra conteggio' }).click();
+  await expect(conta.getByRole('alert')).toContainText('Carta (POS): scrivi un importo');
+  await conta.getByLabel('Carta (POS): totale del lettore').fill('');
+  await conta.getByLabel('Nota del conteggio').fill('contato a casa');
+  page.once('dialog', (d) => void d.accept());
+  await conta.getByRole('button', { name: 'Registra conteggio' }).click();
+  await expect(daContare.getByRole('status')).toContainText('«Furgone» contata. Differenze: contanti −4,00 €, carta 0,00 €.');
+  await expect(daContare).not.toContainText('Casse da contare · 1');
   // il titolare vede il confronto nella cassa e tra gli avvisi
   await apri.getByLabel('Nome di questa cassa').fill('Furgone');
   await apri.getByRole('button', { name: 'Apri cassa' }).click();
@@ -701,6 +713,7 @@ test('cassa come Billy: quantità con ×, importo libero, contanti; importo digi
   await expect(chiusure).toContainText('Contanti: contati 50,00 € · attesi 54,00 € (fondo 50,00 €) · ⚠ −4,00 €');
   await expect(chiusure).toContainText('Carta: 0,00 € · attesa 0,00 € ✅');
   await expect(chiusure).toContainText('Nota: resto sbagliato?');
+  await expect(chiusure).toContainText('Nota del conteggio: contato a casa');
   await cassa.screenshot({ path: 'test-results/cassa-chiusura.png' });
   await page.goto('/#/avvisi');
   await expect(page.getByRole('list', { name: 'Da fare' })).toContainText(/Quadratura Sagra di prova · Furgone · \d\d\/\d\d\/2026: contanti −4,00 €/);

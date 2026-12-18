@@ -1,8 +1,10 @@
 /**
- * Chiusura e quadratura di cassa (fase «Cassa», C6). All'apertura si annota il fondo cassa; alla chiusura
- * chi è in cassa conta contanti e carta «alla cieca» (non vede l'atteso): il confronto lo vede il titolare.
- * Atteso = fondo + vendite di questa cassa dall'apertura, meno gli annulli fatti da questa cassa.
- * Importi in centesimi interi; in euro solo nel documento salvato.
+ * Chiusura e quadratura di cassa (fase «Cassa», C6). All'apertura si annota il fondo cassa.
+ * Dal 18/12/2026 in due passi: «Chiudi cassa» salva subito l'atteso (fondo + vendite di questa cassa
+ * dall'apertura, meno gli annulli fatti da questa cassa); il conteggio di contanti e carta si aggiunge dopo
+ * (`/conteggi/{id della chiusura}`), anche il giorno dopo, dal titolare o da chi ha chiuso. Si conta «alla cieca»:
+ * il confronto lo vede il titolare. Le chiusure di prima avevano il conteggio dentro (`contanti`, `pos`).
+ * Importi in centesimi interi; in euro solo nei documenti salvati.
  */
 import type { ScontrinoArchivio } from './archivio';
 import { ErroreCassa } from './carrello';
@@ -26,14 +28,36 @@ export interface Quadratura {
   dal: number;
   /** Euro. */
   fondo: number;
-  contanti: number;
-  pos: number;
+  /** Conteggio: nelle chiusure di prima del 18/12/2026, oppure unito dal suo `/conteggi`. */
+  contanti?: number;
+  pos?: number;
   attesoContanti: number;
   attesoPos: number;
   /** Vendite e annulli di questa cassa nel periodo. */
   scontrini: number;
   annulli: number;
   nota?: string;
+  /** Nota scritta al conteggio (unita dal `/conteggi`). */
+  notaConta?: string;
+}
+
+/** Conteggio di una chiusura (euro), id = id della chiusura; non si cambia. */
+export interface Conteggio {
+  evento: string;
+  /** Chi ha chiuso la cassa (può rileggere il proprio conteggio). */
+  chiusoDa: string;
+  contanti: number;
+  pos: number;
+  nota?: string;
+}
+
+/** Chiusura senza conteggio. */
+export const daContare = (q: Pick<Quadratura, 'contanti'>): boolean => q.contanti === undefined;
+
+/** Unisce il conteggio alla sua chiusura. */
+export function conConteggio<Q extends Quadratura>(q: Q, c: Conteggio | undefined): Q {
+  if (!daContare(q) || !c) return q;
+  return { ...q, contanti: c.contanti, pos: c.pos, ...(c.nota ? { notaConta: c.nota } : {}) };
 }
 
 /**
@@ -89,21 +113,29 @@ export function atteso(scontrini: readonly ConOra[], a: Apertura, adesso: number
   return c;
 }
 
-/** Documento della chiusura (euro). */
-export function preparaQuadratura(a: Apertura, conta: { contanti: string; pos: string; nota?: string }, scontrini: readonly ConOra[], adesso: number, giorno: string): Quadratura {
-  const contanti = centesimi(conta.contanti, 'Contanti contati');
-  const pos = centesimi(conta.pos, 'Carta (POS)');
+/** Documento della chiusura (euro), senza conteggio. */
+export function preparaQuadratura(a: Apertura, nota: string, scontrini: readonly ConOra[], adesso: number, giorno: string): Quadratura {
   const at = atteso(scontrini, a, adesso);
-  const nota = conta.nota?.trim().slice(0, 300);
+  const n = nota.trim().slice(0, 300);
   return {
     evento: a.evento, cassa: a.cassa, giorno, dal: a.da, fondo: a.fondo / 100,
-    contanti: contanti / 100, pos: pos / 100, attesoContanti: at.contanti / 100, attesoPos: at.pos / 100,
-    scontrini: at.scontrini, annulli: at.annulli, ...(nota ? { nota } : {}),
+    attesoContanti: at.contanti / 100, attesoPos: at.pos / 100,
+    scontrini: at.scontrini, annulli: at.annulli, ...(n ? { nota: n } : {}),
   };
 }
 
-/** Differenze contato − atteso (euro, centesimi esatti): positive = in più, negative = mancano. */
-export function differenze(q: Pick<Quadratura, 'contanti' | 'pos' | 'attesoContanti' | 'attesoPos'>): { contanti: number; pos: number; quadra: boolean } {
+/** Conteggio scritto a mano (euro). */
+export function preparaConteggio(q: Pick<Quadratura, 'evento'> & { creatoDa?: string }, conta: { contanti: string; pos: string; nota?: string }): Conteggio {
+  const contanti = centesimi(conta.contanti, 'Contanti contati');
+  const pos = centesimi(conta.pos, 'Carta (POS)');
+  if (!q.creatoDa) throw new ErroreCassa('Chiusura senza autore: non si può contare.');
+  const nota = conta.nota?.trim().slice(0, 300);
+  return { evento: q.evento, chiusoDa: q.creatoDa, contanti: contanti / 100, pos: pos / 100, ...(nota ? { nota } : {}) };
+}
+
+/** Differenze contato − atteso (euro, centesimi esatti): positive = in più, negative = mancano. Senza conteggio: null. */
+export function differenze(q: Pick<Quadratura, 'contanti' | 'pos' | 'attesoContanti' | 'attesoPos'>): { contanti: number; pos: number; quadra: boolean } | null {
+  if (q.contanti === undefined || q.pos === undefined) return null;
   const dc = Math.round(q.contanti * 100) - Math.round(q.attesoContanti * 100);
   const dp = Math.round(q.pos * 100) - Math.round(q.attesoPos * 100);
   return { contanti: dc / 100, pos: dp / 100, quadra: dc === 0 && dp === 0 };
@@ -115,8 +147,16 @@ const segno = (n: number) => `${n > 0 ? '+' : '−'}${Math.abs(n).toFixed(2).rep
 export function avvisiQuadrature(q: readonly Quadratura[], nomeEvento: (id: string) => string): string[] {
   return q.flatMap((x) => {
     const d = differenze(x);
-    if (d.quadra) return [];
+    if (!d || d.quadra) return [];
     const parti = [d.contanti ? `contanti ${segno(d.contanti)}` : '', d.pos ? `carta ${segno(d.pos)}` : ''].filter(Boolean);
     return [`Quadratura ${nomeEvento(x.evento)} · ${x.cassa} · ${x.giorno.split('-').reverse().join('/')}: ${parti.join(', ')}`];
   });
+}
+
+const giornoIt = (g: string) => g.split('-').reverse().join('/');
+
+/** Avvisi per il titolare: chiusure ancora da contare. */
+export function avvisiDaContare(q: readonly Quadratura[], nomeEvento: (id: string) => string): string[] {
+  return q.filter(daContare).sort((a, b) => a.dal - b.dal)
+    .map((x) => `Cassa da contare: ${nomeEvento(x.evento)} · ${x.cassa} · chiusa il ${giornoIt(x.giorno)}`);
 }

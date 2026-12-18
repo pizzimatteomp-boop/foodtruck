@@ -8,7 +8,7 @@ import { costruisciMenu, stessoMenu } from '../menu/menu';
 import { useMenuPubblicato } from '../menu/menu.db';
 import { avvisiFoodCost, fotografia, fotografiaDaSalvare, nomeMese, type Avviso } from '../storico/storico';
 import { salvaFotografia, salvaSogliaRincaro, useFotografie, useSogliaRincaro } from '../storico/storico.db';
-import { avvisiQuadrature } from '../cassa/quadratura';
+import { avvisiDaContare, avvisiQuadrature } from '../cassa/quadratura';
 import { useStockMagazzino } from './stockMagazzino';
 import { avvisiInventario } from '../magazzino/stock';
 import { quantitaLeggibile } from '../produzione/produzione';
@@ -67,6 +67,7 @@ export function Avvisi({ db }: { db: Firestore }) {
     ...(magazzino?.ultimo ? avvisiInventario(magazzino.diff, magazzino.ultimo.giorno, 10, quantitaLeggibile) : []).map((testo) => ({ testo: `📦 ${testo}`, link: '#/magazzino' })),
     ...(magazzino?.sotto ?? []).map((x) => ({ testo: `${x.azione === 'da produrre' ? '🏭' : '🛒'} ${x.testo}`, link: '#/magazzino' })),
     ...avvisiQuadrature(quadrature.dati, (id) => eventi.dati.find((e) => e.id === id)?.nome ?? 'evento').map((testo) => ({ testo, link: '#/vendi' })),
+    ...avvisiDaContare(quadrature.dati, (id) => eventi.dati.find((e) => e.id === id)?.nome ?? 'evento').map((testo) => ({ testo: `🧮 ${testo}`, link: '#/vendi' })),
   ].filter(Boolean) as { testo: string; link: string }[];
   const totale = foodCost.length + altri.length;
 

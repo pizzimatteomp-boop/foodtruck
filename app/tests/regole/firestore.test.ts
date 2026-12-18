@@ -8,7 +8,7 @@ import {
   assertFails, assertSucceeds, initializeTestEnvironment, type RulesTestEnvironment,
 } from '@firebase/rules-unit-testing';
 import {
-  addDoc, collection, deleteDoc, doc, getDoc, getDocs, serverTimestamp, setDoc, updateDoc, type Firestore,
+  addDoc, collection, deleteDoc, doc, getDoc, getDocs, query, serverTimestamp, setDoc, updateDoc, where, type Firestore,
 } from 'firebase/firestore';
 import { leggiProfilo } from '../../src/firebase/profilo.db';
 import { preparaPersona } from '../../src/persone/persone';
@@ -289,7 +289,7 @@ describe('quadratura di cassa e registro', () => {
       attesoContanti: 325, attesoPos: 540.5, scontrini: 40, annulli: 1, nota: 'manca un resto', ...firma('anna'), ...extra,
     });
     const ref = await assertSucceeds(addDoc(collection(db('anna'), 'quadrature'), q()));
-    await assertFails(getDoc(doc(db('anna'), 'quadrature', ref.id)));
+    await assertSucceeds(getDoc(doc(db('anna'), 'quadrature', ref.id)));
     await assertSucceeds(getDoc(doc(db('matteo'), 'quadrature', ref.id)));
     await assertFails(updateDoc(doc(db('matteo'), 'quadrature', ref.id), { contanti: 300 }));
     await assertFails(deleteDoc(doc(db('matteo'), 'quadrature', ref.id)));
@@ -299,6 +299,41 @@ describe('quadratura di cassa e registro', () => {
     await assertFails(addDoc(collection(db('anna'), 'quadrature'), q({ giorno: 'ieri' })));
     await assertFails(addDoc(collection(db('anna'), 'quadrature'), q({ extra: 1 })));
     await assertFails(addDoc(collection(db('luca'), 'quadrature'), { ...q(), ...firma('luca') }));
+    const { pos: _pos, ...senzaPos } = q();
+    await assertFails(addDoc(collection(db('anna'), 'quadrature'), senzaPos));
+    // il conteggio di una chiusura che lo ha già dentro non si aggiunge
+    await assertFails(setDoc(doc(db('matteo'), 'conteggi', ref.id), { evento: 'ev1', chiusoDa: 'anna', contanti: 1, pos: 0, ...firma('matteo') }));
+  });
+
+  it('chiusura in due passi: il conteggio lo aggiunge chi ha chiuso o il titolare, una volta sola', async () => {
+    const q = { evento: 'ev1', cassa: 'Cassa 1', giorno: '2026-12-18', dal: 1, fondo: 100, attesoContanti: 325, attesoPos: 40, scontrini: 4, annulli: 0, ...firma('anna') };
+    const a = await assertSucceeds(addDoc(collection(db('anna'), 'quadrature'), q));
+    const b = await assertSucceeds(addDoc(collection(db('anna'), 'quadrature'), q));
+    const m = await assertSucceeds(addDoc(collection(db('matteo'), 'quadrature'), { ...q, ...firma('matteo') }));
+    // la cassa rilegge solo le sue chiusure
+    await assertSucceeds(getDocs(query(collection(db('anna'), 'quadrature'), where('creatoDa', '==', 'anna'))));
+    await assertFails(getDocs(collection(db('anna'), 'quadrature')));
+    await assertFails(getDoc(doc(db('anna'), 'quadrature', m.id)));
+    const c = (chi: string, extra: Record<string, unknown> = {}) => ({ evento: 'ev1', chiusoDa: 'anna', contanti: 320, pos: 40, nota: 'contato il giorno dopo', ...firma(chi), ...extra });
+    // la cassa non conta le chiusure degli altri; campi controllati
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', m.id), c('anna', { chiusoDa: 'matteo' })));
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna', { chiusoDa: 'matteo' })));
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna', { evento: 'ev2' })));
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna', { contanti: -1 })));
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna', { extra: 1 })));
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', 'nessuna'), c('anna')));
+    await assertFails(setDoc(doc(db('luca'), 'conteggi', a.id), c('luca')));
+    await assertSucceeds(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna')));
+    // una volta sola, non si cambia né cancella
+    await assertFails(setDoc(doc(db('anna'), 'conteggi', a.id), c('anna', { contanti: 325 })));
+    await assertFails(setDoc(doc(db('matteo'), 'conteggi', a.id), c('matteo', { contanti: 325 })));
+    await assertFails(updateDoc(doc(db('matteo'), 'conteggi', a.id), { contanti: 325 }));
+    await assertFails(deleteDoc(doc(db('matteo'), 'conteggi', a.id)));
+    // il titolare conta anche le chiusure della cassa
+    await assertSucceeds(setDoc(doc(db('matteo'), 'conteggi', b.id), c('matteo')));
+    await assertSucceeds(getDocs(query(collection(db('anna'), 'conteggi'), where('chiusoDa', '==', 'anna'))));
+    await assertFails(getDocs(collection(db('anna'), 'conteggi')));
+    await assertSucceeds(getDocs(collection(db('matteo'), 'conteggi')));
   });
 
   it('raccolte non previste: chiuse a tutti, anche al titolare', async () => {
@@ -622,6 +657,7 @@ describe('eliminare un evento di prova con le sue prove', () => {
       await setDoc(doc(d, 'scontrini', 'vero1'), { tipo: 'V', totale: 1, ambiente: 'agenzia', evento: 'ev1' });
       await setDoc(doc(d, 'movimenti', 'mov1'), { tipo: 'scarto', evento: 'ev1' });
       await setDoc(doc(d, 'quadrature', 'q1'), { cassa: 'Cassa 1', evento: 'ev1' });
+      await setDoc(doc(d, 'conteggi', 'q1'), { evento: 'ev1', chiusoDa: 'anna', contanti: 1, pos: 0 });
     });
     // evento normale: niente si cancella
     await assertFails(deleteDoc(doc(db('matteo'), 'scontrini', 'sim1')));
@@ -636,6 +672,7 @@ describe('eliminare un evento di prova con le sue prove', () => {
     await assertFails(deleteDoc(doc(db('anna'), 'movimenti', 'mov1')));
     await assertSucceeds(deleteDoc(doc(db('matteo'), 'scontrini', 'sim1')));
     await assertSucceeds(deleteDoc(doc(db('matteo'), 'movimenti', 'mov1')));
+    await assertSucceeds(deleteDoc(doc(db('matteo'), 'conteggi', 'q1')));
     await assertSucceeds(deleteDoc(doc(db('matteo'), 'quadrature', 'q1')));
     await assertFails(deleteDoc(doc(db('matteo'), 'scontrini', 'vero1')));
     await assertFails(updateDoc(doc(db('matteo'), 'scontrini', 'vero1'), { totale: 2 }));

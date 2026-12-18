@@ -548,3 +548,7 @@ input.corto { width: 80px; }
 .carico-lista .tendina-fiera li { background: none; border: 0; padding: 2px 0; min-height: 0; }
 .carico-lista button.fiera { margin-top: 6px; }
 .carico-lista .per-fiera { display: block; color: var(--tenue); font-weight: 400; }
+
+/* Conteggio di una chiusura («Casse da contare») */
+.conta-chiusura { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--bordo, #ddd); }
+.conta-chiusura:first-of-type { border-top: 0; }

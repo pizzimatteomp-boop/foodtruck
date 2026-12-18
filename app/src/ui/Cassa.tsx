@@ -25,9 +25,9 @@ import { nomeCassa, riepilogo, scontrinoAnnullo, scontrinoVendita, type Scontrin
 import { altreCasse, registraScontrino, useScontriniEvento } from '../cassa/archivio.db';
 import { nomeMovimento, preparaMovimenti, riepilogoMovimenti, TIPI_MOVIMENTO, type TipoMovimento } from '../cassa/movimenti';
 import { registraMovimenti, useMovimentiEvento } from '../cassa/movimenti.db';
-import { apri as apriCassa, centesimi, differenze, fondoProposto, preparaQuadratura, type Apertura } from '../cassa/quadratura';
+import { apri as apriCassa, centesimi, daContare, differenze, fondoProposto, preparaConteggio, preparaQuadratura, type Apertura } from '../cassa/quadratura';
 import { annota, daEmettere, descriviVoce, emettiVoce, leggiRegistro, risoltaAMano, testoRegistro, type Registro, type VoceEmergenza } from '../cassa/emergenza';
-import { chiudiEvento, registraQuadratura, useQuadrature } from '../cassa/quadratura.db';
+import { chiudiEvento, registraConteggio, registraQuadratura, useQuadrature, type Chiusura } from '../cassa/quadratura.db';
 import { descriviEvento, ErroreEvento, eventiPerCassa, eventoDelGiorno, fuoriItalia, preparaEvento, type Evento } from '../eventi/eventi';
 import { creaEvento } from '../eventi/eventi.db';
 import { oggi } from '../dati/oggi';
@@ -99,12 +99,12 @@ export function Cassa({ db, uid, titolare, ambiente }: { db: Firestore; uid: str
   const [chiusa, setChiusa] = useState('');
   const evento = ev.dati.find((e) => e.id === scelto && e.stato === 'aperto');
   if (!ev.caricato) return <p class="nota">Carico…</p>;
-  if (!evento) return <AperturaCassa db={db} eventi={ev.dati} titolare={titolare} ambiente={ambiente} messaggio={chiusa} onApri={(id) => { scrivi(EVENTO_CASSA, id); setScelto(id); setChiusa(''); }} />;
+  if (!evento) return <AperturaCassa db={db} uid={uid} eventi={ev.dati} titolare={titolare} ambiente={ambiente} messaggio={chiusa} onApri={(id) => { scrivi(EVENTO_CASSA, id); setScelto(id); setChiusa(''); }} />;
   return <Vendita db={db} uid={uid} titolare={titolare} ambiente={ambiente} evento={evento} onCambia={() => { scrivi(EVENTO_CASSA, null); setScelto(null); }}
     onChiusa={(m) => { scrivi(APERTURA, null); scrivi(EVENTO_CASSA, null); setChiusa(m); setScelto(null); }} />;
 }
 
-function AperturaCassa({ db, eventi, titolare, ambiente, messaggio, onApri }: { db: Firestore; eventi: Evento[]; titolare: boolean; ambiente: Ambiente; messaggio: string; onApri: (id: string) => void }) {
+function AperturaCassa({ db, uid, eventi, titolare, ambiente, messaggio, onApri }: { db: Firestore; uid: string; eventi: Evento[]; titolare: boolean; ambiente: Ambiente; messaggio: string; onApri: (id: string) => void }) {
   const prova = ambiente === 'prova';
   const lista = eventiPerCassa(eventi, oggi());
   // già scelto l'evento di oggi (o il prossimo): niente da cercare nella tendina
@@ -158,6 +158,7 @@ function AperturaCassa({ db, eventi, titolare, ambiente, messaggio, onApri }: { 
     <section class="scheda" aria-label="Apri la cassa">
       <h1>Apri la cassa</h1>
       {messaggio && <p class="esito" role="status">{messaggio}</p>}
+      <CasseDaContare db={db} uid={uid} titolare={titolare} nomeEvento={(e) => eventi.find((x) => x.id === e)?.nome ?? ''} />
       {lista.length ? (
         <div class="nuova">
           <label class="campo"><span>Evento</span>
@@ -705,6 +706,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
           </div>
           {chiusura && <ChiusuraCassa db={db} uid={uid} titolare={titolare} evento={evento} ambiente={modoVero ? 'agenzia' : 'simulatore'} occupata={!!attesa || righe.length > 0}
             inEmergenza={aperteEmergenza.length} onChiusa={onChiusa} />}
+          <CasseDaContare db={db} uid={uid} titolare={titolare} nomeEvento={(e) => (e === evento.id ? evento.nome : '')} />
           {!modoVero && <label class="spunta"><input type="checkbox" checked={senzaRete} onChange={(e) => setSenzaRete(e.currentTarget.checked)} /> Prova senza rete (simulatore)</label>}
           {cassa?.ambiente === 'agenzia' && <ControlloCollegamento cassa={cassa} />}
           {cassa && <InvioSospesoCassa cassa={cassa} occupato={occupato} onEsito={(testo, errore) => setAvviso({ testo, errore })} />}
@@ -784,14 +786,17 @@ function MovimentiEvento({ db, evento }: { db: Firestore; evento: string }) {
 
 const euroSegno = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${euro(Math.abs(n))}`;
 
-/** Chiusura: conta alla cieca dei contanti e del totale carta; poi la cassa torna all'apertura. */
-function ChiusuraCassa({ db, uid, titolare, evento, ambiente, occupata, inEmergenza, onChiusa }: {
+/**
+ * Chiusura (dal 18/12/2026 in due passi): si salva subito l'atteso, senza contare; poi la cassa torna all'apertura,
+ * dove «Casse da contare» chiede contanti e carta (anche più tardi o da un altro telefono).
+ */
+function ChiusuraCassa({ db, uid, evento, ambiente, occupata, inEmergenza, onChiusa }: {
   db: Firestore; uid: string; titolare: boolean; evento: Evento; ambiente: 'simulatore' | 'agenzia'; occupata: boolean; inEmergenza: number; onChiusa: (messaggio: string) => void;
 }) {
   const tutti = useScontriniEvento(db, evento.id);
   // Solo gli scontrini della modalità in uso (prove del simulatore e scontrini veri non si mescolano).
   const sc = { ...tutti, dati: tutti.dati.filter((s) => s.ambiente === ambiente) };
-  const [conta, setConta] = useState({ contanti: '', pos: '', nota: '' });
+  const [nota, setNota] = useState('');
   const [errore, setErrore] = useState('');
   const [invio, setInvio] = useState(false);
   const salvata = leggiApertura();
@@ -803,14 +808,11 @@ function ChiusuraCassa({ db, uid, titolare, evento, ambiente, occupata, inEmerge
     if (inEmergenza) { setErrore(`Prima emetti ${inEmergenza === 1 ? 'la vendita' : `le ${inEmergenza} vendite`} del registro di emergenza (serve la rete).`); return; }
     if (!sc.caricato) { setErrore('Sto ancora leggendo gli scontrini: riprova tra un attimo.'); return; }
     try {
-      const q = preparaQuadratura(apertura, conta, sc.dati, Date.now(), oggi());
-      if (!confirm(`Chiudere «${cassa}» con contanti ${euro(q.contanti)} e carta ${euro(q.pos)}? La conta non si potrà cambiare.`)) return;
+      const q = preparaQuadratura(apertura, nota, sc.dati, Date.now(), oggi());
+      if (!confirm(`Chiudere «${cassa}»? Dopo non si vende più su questa apertura.`)) return;
       setInvio(true);
       await registraQuadratura(db, uid, q);
-      const d = differenze(q);
-      onChiusa(titolare
-        ? `Cassa chiusa. ${d.quadra ? 'Tutto quadra ✅' : `Differenze: contanti ${euroSegno(d.contanti)}, carta ${euroSegno(d.pos)}.`}`
-        : 'Cassa chiusa: conta registrata. Il confronto lo vede il titolare.');
+      onChiusa('Cassa chiusa ✅ Ora conta contanti e carta e scrivili qui sotto in «Casse da contare» (anche più tardi).');
     } catch (err) {
       setErrore(err instanceof ErroreCassa ? err.message : 'Chiusura non registrata: riprova.');
       setInvio(false);
@@ -820,11 +822,61 @@ function ChiusuraCassa({ db, uid, titolare, evento, ambiente, occupata, inEmerge
   return (
     <form class="cassa-pannello" aria-label="Chiusura cassa" onSubmit={(e) => void chiudi(e)}>
       <strong>Chiusura di «{cassa}»</strong>
-      <p class="nota">{aperta ? `Aperta il ${aperta} con fondo ${euro(apertura.fondo / 100)}.` : 'Apertura non registrata su questo telefono: si contano tutte le vendite di questa cassa nell\'evento, fondo 0.'} Conta e scrivi quanto c'è: il confronto con gli scontrini lo vede il titolare.</p>
+      <p class="nota">{aperta ? `Aperta il ${aperta} con fondo ${euro(apertura.fondo / 100)}.` : 'Apertura non registrata su questo telefono: si contano tutte le vendite di questa cassa nell\'evento, fondo 0.'} Si chiude subito: contanti e carta li conti dopo, con calma.</p>
+      <input aria-label="Nota" placeholder="Nota (facoltativa)" maxLength={300} value={nota} onInput={(e) => setNota(e.currentTarget.value)} />
+      <button type="submit" class="primario" disabled={invio}>Registra chiusura</button>
+      {errore && <p class="errore" role="alert">{errore}</p>}
+    </form>
+  );
+}
+
+const quandoChiusa = (x: Chiusura) => (x.creatoIl as { toDate?: () => Date } | undefined)?.toDate?.()?.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })
+  ?? x.giorno.split('-').reverse().join('/');
+
+/** Chiusure ancora senza conteggio: il titolare le vede tutte, gli altri le proprie. Il conteggio è «alla cieca». */
+function CasseDaContare({ db, uid, titolare, nomeEvento }: { db: Firestore; uid: string; titolare: boolean; nomeEvento: (id: string) => string }) {
+  const q = useQuadrature(db, undefined, titolare ? undefined : uid);
+  const elenco = q.dati.filter(daContare).sort((a, b) => b.dal - a.dal);
+  const [esito, setEsito] = useState('');
+  if (!elenco.length && !esito) return null;
+  return (
+    <section class="cassa-pannello" aria-label="Casse da contare">
+      <strong>🧮 Casse da contare{elenco.length ? ` · ${elenco.length}` : ''}</strong>
+      {esito && <p class="esito" role="status">{esito}</p>}
+      {elenco.map((x) => <ContaChiusura key={x.id} db={db} uid={uid} titolare={titolare} chiusura={x} nomeEvento={nomeEvento(x.evento)} onFatto={setEsito} />)}
+    </section>
+  );
+}
+
+function ContaChiusura({ db, uid, titolare, chiusura, nomeEvento, onFatto }: {
+  db: Firestore; uid: string; titolare: boolean; chiusura: Chiusura; nomeEvento: string; onFatto: (testo: string) => void;
+}) {
+  const [conta, setConta] = useState({ contanti: '', pos: '', nota: '' });
+  const [errore, setErrore] = useState('');
+  const [invio, setInvio] = useState(false);
+  async function registra(e: Event) {
+    e.preventDefault();
+    try {
+      const c = preparaConteggio(chiusura, conta);
+      if (!confirm(`«${chiusura.cassa}»: contanti ${euro(c.contanti)} e carta ${euro(c.pos)}? Il conteggio non si potrà cambiare.`)) return;
+      setInvio(true);
+      await registraConteggio(db, uid, chiusura.id, c);
+      const d = differenze({ ...chiusura, contanti: c.contanti, pos: c.pos });
+      onFatto(titolare && d
+        ? `«${chiusura.cassa}» contata. ${d.quadra ? 'Tutto quadra ✅' : `Differenze: contanti ${euroSegno(d.contanti)}, carta ${euroSegno(d.pos)}.`}`
+        : `«${chiusura.cassa}» contata: conteggio registrato. Il confronto lo vede il titolare.`);
+    } catch (err) {
+      setErrore(err instanceof ErroreCassa ? err.message : 'Conteggio non registrato: riprova.');
+      setInvio(false);
+    }
+  }
+  return (
+    <form class="conta-chiusura" aria-label={`Conta ${chiusura.cassa}`} onSubmit={(e) => void registra(e)}>
+      <p class="nota"><strong>{chiusura.cassa}</strong>{nomeEvento ? ` · ${nomeEvento}` : ''} · chiusa il {quandoChiusa(chiusura)} · fondo {euro(chiusura.fondo)}</p>
       <label class="campo"><span>Contanti contati (fondo compreso)</span><input inputMode="decimal" placeholder="0,00" value={conta.contanti} onInput={(e) => setConta({ ...conta, contanti: e.currentTarget.value })} /></label>
       <label class="campo"><span>Carta (POS): totale del lettore</span><input inputMode="decimal" placeholder="0,00" value={conta.pos} onInput={(e) => setConta({ ...conta, pos: e.currentTarget.value })} /></label>
-      <input aria-label="Nota" placeholder="Nota (facoltativa)" maxLength={300} value={conta.nota} onInput={(e) => setConta({ ...conta, nota: e.currentTarget.value })} />
-      <button type="submit" class="primario" disabled={invio}>Registra chiusura</button>
+      <input aria-label="Nota del conteggio" placeholder="Nota (facoltativa)" maxLength={300} value={conta.nota} onInput={(e) => setConta({ ...conta, nota: e.currentTarget.value })} />
+      <button type="submit" class="primario" disabled={invio}>Registra conteggio</button>
       {errore && <p class="errore" role="alert">{errore}</p>}
     </form>
   );
@@ -834,25 +886,28 @@ function ChiusuraCassa({ db, uid, titolare, evento, ambiente, occupata, inEmerge
 function QuadratureEvento({ db, evento }: { db: Firestore; evento: Evento }) {
   const q = useQuadrature(db, evento.id);
   const elenco = [...q.dati].sort((a, b) => b.dal - a.dal);
-  const storte = elenco.filter((x) => !differenze(x).quadra).length;
+  const storte = elenco.filter((x) => differenze(x)?.quadra === false).length;
+  const aperte = elenco.filter(daContare).length;
   async function chiudi() {
     if (!confirm(`Chiudere l'evento «${evento.nome}»? Nessuna cassa potrà più aprirlo.`)) return;
     try { await chiudiEvento(db, evento.id); } catch { alert('Evento non chiuso: riprova.'); }
   }
   return (
     <details class="scontrini-oggi">
-      <summary>Chiusure dell'evento · {elenco.length}{storte ? ` · ⚠ ${storte} non quadrano` : ''}</summary>
+      <summary>Chiusure dell'evento · {elenco.length}{storte ? ` · ⚠ ${storte} non quadrano` : ''}{aperte ? ` · 🧮 ${aperte} da contare` : ''}</summary>
       <ul class="persone" aria-label="Chiusure dell'evento">
         {elenco.map((x) => {
           const d = differenze(x);
-          const quando = (x as { creatoIl?: { toDate?: () => Date } }).creatoIl?.toDate?.()?.toLocaleString('it-IT', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) ?? '…';
           return (
             <li key={x.id}>
-              <div class="nome"><strong>{x.cassa}</strong> <small>{quando} · {x.scontrini} scontrini{x.annulli ? ` · ${x.annulli} annulli` : ''}</small></div>
+              <div class="nome"><strong>{x.cassa}</strong> <small>{quandoChiusa(x)} · {x.scontrini} scontrini{x.annulli ? ` · ${x.annulli} annulli` : ''}</small></div>
               <small class="dettaglio">
-                Contanti: contati {euro(x.contanti)} · attesi {euro(x.attesoContanti)} (fondo {euro(x.fondo)}){d.contanti ? ` · ⚠ ${euroSegno(d.contanti)}` : ' ✅'}<br />
-                Carta: {euro(x.pos)} · attesa {euro(x.attesoPos)}{d.pos ? ` · ⚠ ${euroSegno(d.pos)}` : ' ✅'}
+                {d ? <>
+                  Contanti: contati {euro(x.contanti!)} · attesi {euro(x.attesoContanti)} (fondo {euro(x.fondo)}){d.contanti ? ` · ⚠ ${euroSegno(d.contanti)}` : ' ✅'}<br />
+                  Carta: {euro(x.pos!)} · attesa {euro(x.attesoPos)}{d.pos ? ` · ⚠ ${euroSegno(d.pos)}` : ' ✅'}
+                </> : <>🧮 Da contare · attesi contanti {euro(x.attesoContanti)} (fondo {euro(x.fondo)}), carta {euro(x.attesoPos)}</>}
                 {x.nota ? <><br />Nota: {x.nota}</> : null}
+                {x.notaConta ? <><br />Nota del conteggio: {x.notaConta}</> : null}
               </small>
             </li>
           );

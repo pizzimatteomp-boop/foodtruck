@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { scontrinoAnnullo, scontrinoVendita, type ScontrinoArchivio } from './archivio';
-import { apri, atteso, avvisiQuadrature, centesimi, differenze, fondoProposto, msDi, preparaQuadratura, type Apertura } from './quadratura';
+import { apri, atteso, avvisiDaContare, avvisiQuadrature, centesimi, conConteggio, daContare, differenze, fondoProposto, msDi, preparaConteggio, preparaQuadratura, type Apertura } from './quadratura';
 
 const ora = (ms: number) => ({ toMillis: () => ms });
 const v = (id: string, euro: number, pagamento: 'contanti' | 'elettronico', ms: number | null, cassa = 'Cassa 1', evento = 'ev1') => ({
@@ -44,10 +44,28 @@ describe('quadratura di cassa', () => {
     // contanti: 100 + 16,50 − 50 (annullo di una vendita prima dell'apertura) = 66,50; carta: 12 + 5 − 12 = 5
     expect(atteso(tutti, A, 5000)).toEqual({ contanti: 6650, pos: 500, scontrini: 3, annulli: 2 });
     expect(msDi(inAttesa, 77)).toBe(77);
-    const q = preparaQuadratura(A, { contanti: '60,50', pos: '5', nota: '  manca un resto ' }, tutti, 5000, '2026-11-10');
-    expect(q).toEqual({ evento: 'ev1', cassa: 'Cassa 1', giorno: '2026-11-10', dal: 1000, fondo: 100, contanti: 60.5, pos: 5, attesoContanti: 66.5, attesoPos: 5, scontrini: 3, annulli: 2, nota: 'manca un resto' });
-    expect(differenze(q)).toEqual({ contanti: -6, pos: 0, quadra: false });
-    expect(preparaQuadratura(A, { contanti: '100', pos: '' }, [], 5000, '2026-11-10')).not.toHaveProperty('nota');
+    // chiusura: solo l'atteso; il conteggio arriva dopo
+    const q = preparaQuadratura(A, '  manca un resto ', tutti, 5000, '2026-11-10');
+    expect(q).toEqual({ evento: 'ev1', cassa: 'Cassa 1', giorno: '2026-11-10', dal: 1000, fondo: 100, attesoContanti: 66.5, attesoPos: 5, scontrini: 3, annulli: 2, nota: 'manca un resto' });
+    expect(daContare(q)).toBe(true);
+    expect(differenze(q)).toBeNull();
+    expect(preparaQuadratura(A, '', [], 5000, '2026-11-10')).not.toHaveProperty('nota');
+    const c = preparaConteggio({ ...q, creatoDa: 'anna' }, { contanti: '60,50', pos: '5', nota: ' il giorno dopo ' });
+    expect(c).toEqual({ evento: 'ev1', chiusoDa: 'anna', contanti: 60.5, pos: 5, nota: 'il giorno dopo' });
+    expect(preparaConteggio({ ...q, creatoDa: 'anna' }, { contanti: '1', pos: '' })).not.toHaveProperty('nota');
+    expect(() => preparaConteggio({ ...q, creatoDa: 'anna' }, { contanti: 'abc', pos: '' })).toThrow(/Contanti/);
+    expect(() => preparaConteggio(q, { contanti: '1', pos: '' })).toThrow(/autore/);
+    const unita = conConteggio(q, c);
+    expect(unita).toMatchObject({ contanti: 60.5, pos: 5, nota: 'manca un resto', notaConta: 'il giorno dopo' });
+    expect(daContare(unita)).toBe(false);
+    expect(differenze(unita)).toEqual({ contanti: -6, pos: 0, quadra: false });
+    expect(conConteggio(q, undefined)).toBe(q);
+    // chiusura di prima (conteggio dentro): il conteggio separato non la cambia
+    const vecchia = { ...q, contanti: 66.5, pos: 5 };
+    expect(conConteggio(vecchia, c)).toBe(vecchia);
+    expect(differenze(vecchia)?.quadra).toBe(true);
+    const { nota: _n, ...senzaNota } = c;
+    expect(conConteggio(q, senzaNota)).not.toHaveProperty('notaConta');
   });
 
   it('un annullo senza originale non cambia i conti', () => {
@@ -62,6 +80,12 @@ describe('quadratura di cassa', () => {
     expect(avvisiQuadrature([ok, ko, { ...ok, pos: 5.01 }], () => 'Sagra')).toEqual([
       'Quadratura Sagra · Furgone · 10/11/2026: contanti +2,30 €, carta −1,00 €',
       'Quadratura Sagra · Furgone · 10/11/2026: carta +0,01 €',
+    ]);
+    const { contanti: _c, pos: _p, ...aperta } = ok;
+    expect(avvisiQuadrature([aperta], () => 'Sagra')).toEqual([]);
+    expect(avvisiDaContare([ok, { ...aperta, dal: 5 }, { ...aperta, cassa: 'Banco', giorno: '2026-11-09', dal: 1 }], () => 'Sagra')).toEqual([
+      'Cassa da contare: Sagra · Banco · chiusa il 09/11/2026',
+      'Cassa da contare: Sagra · Furgone · chiusa il 10/11/2026',
     ]);
   });
 });

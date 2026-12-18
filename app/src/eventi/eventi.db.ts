@@ -45,7 +45,7 @@ export async function eliminaEvento(db: Firestore, id: string): Promise<void> {
   const daCancellare: string[] = [];
   if (l.prova || l.movimenti || l.chiusure) {
     await updateDoc(doc(db, 'eventi', id), { stato: 'eliminando' });
-    for (const r of ['scontrini', 'movimenti', 'quadrature']) {
+    for (const r of ['scontrini', 'movimenti', 'conteggi', 'quadrature']) {
       for (const d of (await getDocs(query(collection(db, r), where('evento', '==', id)))).docs) daCancellare.push(`${r}/${d.id}`);
     }
   }

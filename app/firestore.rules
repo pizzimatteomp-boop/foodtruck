@@ -204,11 +204,13 @@ service cloud.firestore {
     }
 
     // ---------- Chiusura e quadratura di cassa ----------
-    // Conta «alla cieca»: chi è in cassa la registra ma non la rilegge; il confronto lo vede il titolare.
-    // Una conta registrata non si cambia: una correzione è una nuova conta.
+    // Dal 18/12/2026 in due passi: la chiusura salva l'atteso, il conteggio (/conteggi) si aggiunge dopo.
+    // Chi ha chiuso rilegge le sue chiusure solo per sapere cosa resta da contare (l'app non mostra l'atteso);
+    // il confronto lo vede il titolare. Chiusure e conteggi non si cambiano.
+    // Le chiusure di prima (e quelle delle app non aggiornate) hanno il conteggio dentro: contanti e pos.
     function importo(v) { return v is number && v >= 0 && v <= 100000; }
     match /quadrature/{id} {
-      allow read: if titolare();
+      allow read: if titolare() || (cassa() && resource.data.creatoDa == request.auth.uid);
       allow create: if cassa() && firmato()
         && nuovo().keys().hasOnly(['evento', 'cassa', 'giorno', 'dal', 'fondo', 'contanti', 'pos', 'attesoContanti', 'attesoPos',
                                    'scontrini', 'annulli', 'nota', 'creatoDa', 'creatoIl'])
@@ -216,10 +218,28 @@ service cloud.firestore {
         && testo(nuovo().cassa)
         && nuovo().giorno is string && nuovo().giorno.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
         && nuovo().dal is int && nuovo().dal >= 0
-        && importo(nuovo().fondo) && importo(nuovo().contanti) && importo(nuovo().pos)
+        && importo(nuovo().fondo)
+        && (!('contanti' in nuovo()) || importo(nuovo().contanti))
+        && (!('pos' in nuovo()) || importo(nuovo().pos))
+        && (('contanti' in nuovo()) == ('pos' in nuovo()))
         && nuovo().attesoContanti is number && nuovo().attesoPos is number
         && nuovo().scontrini is int && nuovo().scontrini >= 0
         && nuovo().annulli is int && nuovo().annulli >= 0
+        && (!('nota' in nuovo()) || testo(nuovo().nota));
+      allow update: if false;
+      allow delete: if titolare() && inEliminazione(resource.data.evento);
+    }
+    function chiusura(id) { return get(/databases/$(database)/documents/quadrature/$(id)).data; }
+    match /conteggi/{id} {
+      allow read: if titolare() || (cassa() && resource.data.chiusoDa == request.auth.uid);
+      allow create: if cassa() && firmato()
+        && exists(/databases/$(database)/documents/quadrature/$(id))
+        && !('contanti' in chiusura(id))
+        && (titolare() || chiusura(id).creatoDa == request.auth.uid)
+        && nuovo().keys().hasOnly(['evento', 'chiusoDa', 'contanti', 'pos', 'nota', 'creatoDa', 'creatoIl'])
+        && nuovo().evento == chiusura(id).evento
+        && nuovo().chiusoDa == chiusura(id).creatoDa
+        && importo(nuovo().contanti) && importo(nuovo().pos)
         && (!('nota' in nuovo()) || testo(nuovo().nota));
       allow update: if false;
       allow delete: if titolare() && inEliminazione(resource.data.evento);
