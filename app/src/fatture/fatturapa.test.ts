@@ -24,6 +24,12 @@ describe('lettore XML', () => {
 describe('fattura elettronica', () => {
   const [f] = leggiFatturaPA(XML);
 
+  it('riepilogo IVA sommato; null se la fattura non lo ha', () => {
+    expect(f!.riepilogoIva).toEqual({ imponibile: 21, imposta: 2.1 });
+    const senza = XML.replace(/<DatiRiepilogo>.*?<\/DatiRiepilogo>/gs, '');
+    expect(leggiFatturaPA(senza)[0]!.riepilogoIva).toBeNull();
+  });
+
   it('fornitore, numero, data, totale', () => {
     expect(f).toMatchObject({
       fornitore: { nome: 'INGROSSO INVENTATO S.R.L. & C.', partitaIva: '99999999999', codiceFiscale: '' },

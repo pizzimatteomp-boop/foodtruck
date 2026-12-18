@@ -37,6 +37,9 @@ export interface DocFattura {
   totale: number;
   righe: number;
   file: string;
+  /** Dal riepilogo IVA della fattura (solo fatture caricate dal 18/12/2026 in poi). */
+  imponibile?: number;
+  imposta?: number;
 }
 
 export interface PianoFatture {
@@ -69,6 +72,7 @@ export function pianoFatture(
     piano.fatture.push({ id, dati: {
       fornitore: f.fornitore.nome, partitaIva: f.fornitore.partitaIva, tipo: f.tipo, numero: f.numero,
       data: f.data, totale: f.totale, righe: f.righe.length, file,
+      ...(f.riepilogoIva ? { imponibile: f.riepilogoIva.imponibile, imposta: f.riepilogoIva.imposta } : {}),
     } });
     if (eNotaDiCredito(f)) { piano.noteDiCredito++; continue; }
 

@@ -8,7 +8,7 @@ export type Gruppo = 'Vendite' | 'Menu e costi' | 'Laboratorio e magazzino' | 'A
 export const GRUPPI: readonly Gruppo[] = ['Vendite', 'Menu e costi', 'Laboratorio e magazzino', 'Altro'];
 
 export interface Pagina {
-  id: 'home' | 'prodotti' | 'ingredienti' | 'fatture' | 'avvisi' | 'pubblica' | 'allergeni' | 'persone' | 'importa' | 'passaggio' | 'vendi' | 'resoconto' | 'report' | 'produzione' | 'stazione' | 'inventario' | 'magazzino' | 'eventi' | 'carico';
+  id: 'home' | 'prodotti' | 'ingredienti' | 'fatture' | 'avvisi' | 'pubblica' | 'allergeni' | 'persone' | 'importa' | 'passaggio' | 'vendi' | 'resoconto' | 'report' | 'produzione' | 'stazione' | 'inventario' | 'magazzino' | 'eventi' | 'carico' | 'spese';
   titolo: string;
   icona: string;
   /** Una riga per il pannello della Home. */
@@ -43,6 +43,7 @@ export const PAGINE: readonly Pagina[] = [
   { id: 'eventi', titolo: 'Piano eventi', icona: '📅', descrizione: 'Fatturato previsto, prodotti e piano di carico', principale: false, gruppo: 'Vendite', visibile: (r) => puo(r, 'eventi:modifica') },
   { id: 'resoconto', titolo: 'Resoconto', icona: '📊', descrizione: 'Un evento in numeri: incassi, prodotti, margine', principale: false, gruppo: 'Vendite', visibile: (r) => puo(r, 'report') },
   { id: 'report', titolo: 'Report', icona: '📈', descrizione: 'Un giorno, un mese, un anno: incassi, IVA, prodotti; PDF e CSV', principale: false, gruppo: 'Vendite', visibile: (r) => puo(r, 'report') },
+  { id: 'spese', titolo: 'Spese', icona: '💸', descrizione: 'Spese senza fattura per categoria; riepilogo del mese e CSV', principale: false, gruppo: 'Altro', visibile: (r) => r === 'titolare' },
   { id: 'pubblica', titolo: 'Menu e QR', icona: '📱', descrizione: 'Menu pubblico, QR code e cartello da stampare', principale: false, gruppo: 'Menu e costi', visibile: (r) => puo(r, 'acquisti') },
   { id: 'allergeni', titolo: 'Allergeni', icona: '🌾', descrizione: 'Liste ingredienti e tabella allergeni', principale: false, gruppo: 'Menu e costi', visibile: (r) => puo(r, 'acquisti') },
   { id: 'persone', titolo: 'Persone', icona: '👥', descrizione: 'Chi può entrare e con quale ruolo', principale: false, gruppo: 'Altro', visibile: (r) => puo(r, 'utenti') },

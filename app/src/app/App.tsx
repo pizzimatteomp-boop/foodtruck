@@ -7,6 +7,7 @@ import { Accesso } from '../ui/Accesso';
 import { Allergeni } from '../ui/Allergeni';
 import { Avvisi, FotografiaAutomatica } from '../ui/Avvisi';
 import { Report } from '../ui/Report';
+import { Spese } from '../ui/Spese';
 import { Resoconto } from '../ui/Resoconto';
 import { Produzione } from '../ui/Produzione';
 import { Stazione } from '../ui/Stazione';
@@ -66,6 +67,7 @@ export function App({ servizi, ambiente }: { servizi: Servizi; ambiente: Ambient
         : pagina.id === 'avvisi' ? <Avvisi db={servizi.db} />
         : pagina.id === 'resoconto' ? <Resoconto db={servizi.db} />
         : pagina.id === 'report' ? <Report db={servizi.db} />
+        : pagina.id === 'spese' ? <Spese db={servizi.db} uid={stato.uid} />
         : pagina.id === 'produzione' ? <Produzione db={servizi.db} uid={stato.uid} />
         : pagina.id === 'stazione' ? <Stazione db={servizi.db} />
         : pagina.id === 'inventario' ? <Inventario db={servizi.db} uid={stato.uid} titolare={stato.profilo.ruolo === 'titolare'} />

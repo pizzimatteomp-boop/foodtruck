@@ -27,7 +27,7 @@ describe('piano di import delle fatture', () => {
     const p = pianoFatture([{ file: 'a.xml', fattura: F! }], nessuno);
     expect(p.fatture).toEqual([{ id: idFattura(F!), dati: {
       fornitore: 'INGROSSO INVENTATO S.R.L. & C.', partitaIva: '99999999999', tipo: 'TD01', numero: '1234/FD',
-      data: '2026-10-12', totale: 39.41, righe: 3, file: 'a.xml',
+      data: '2026-10-12', totale: 39.41, righe: 3, file: 'a.xml', imponibile: 21, imposta: 2.1,
     } }]);
     expect(p.acquisti.map((a) => [a.descrizione, a.quantita, a.prezzoUnitario])).toEqual([
       ['CECI SECCHI SACCO 5 KG', 2, 10.5], ['TOVAGLIOLI 33X33 CONF. 500 PZ', 1, 6.8], ['TRASPORTO', 1, 5],

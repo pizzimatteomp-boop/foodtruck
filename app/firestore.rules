@@ -99,8 +99,10 @@ service cloud.firestore {
     match /fatture/{id} {
       allow read, delete: if titolare();
       allow create: if titolare()
-        && nuovo().keys().hasOnly(['fornitore', 'partitaIva', 'tipo', 'numero', 'data', 'totale', 'righe', 'file'])
-        && testo(nuovo().numero) && nuovo().data is string && nuovo().totale is number;
+        && nuovo().keys().hasOnly(['fornitore', 'partitaIva', 'tipo', 'numero', 'data', 'totale', 'righe', 'file', 'imponibile', 'imposta'])
+        && testo(nuovo().numero) && nuovo().data is string && nuovo().totale is number
+        && (!('imponibile' in nuovo()) || nuovo().imponibile is number)
+        && (!('imposta' in nuovo()) || nuovo().imposta is number);
       allow update: if false;
     }
 
@@ -306,6 +308,13 @@ service cloud.firestore {
       allow write: if titolare() && nuovo().keys().hasOnly(['voci', 'scorta']) && nuovo().voci is map && nuovo().scorta is number && nuovo().scorta >= 0 && nuovo().scorta <= 100;
     }
     // Indirizzo della scheda «App» del calendario pubblicata come CSV (non va nel repository, che è pubblico).
+    // Collegamento al Google Sheet del piano finanziario (Apps Script): indirizzo e chiave condivisa con lo script.
+    match /impostazioni/foglio {
+      allow read: if titolare();
+      allow write: if titolare() && nuovo().keys().hasOnly(['url', 'chiave'])
+        && nuovo().url is string && nuovo().url.matches('^https://script[.]google[.]com/macros/s/[A-Za-z0-9_-]+/exec$')
+        && nuovo().chiave is string && nuovo().chiave.size() >= 12 && nuovo().chiave.size() <= 100;
+    }
     match /impostazioni/calendario {
       allow read: if titolare();
       allow write: if titolare() && nuovo().keys().hasOnly(['url']) && nuovo().url is string
@@ -343,6 +352,27 @@ service cloud.firestore {
       allow delete: if titolare();
     }
 
+    // ---------- Spese senza fattura ----------
+    // Le registra e le corregge solo il titolare (contabilità); la firma resta quella della prima registrazione.
+    function spesaValida() {
+      return nuovo().keys().hasOnly(['giorno', 'importo', 'aliquota', 'categoria', 'voce', 'descrizione', 'pagamento', 'persona', 'evento', 'creatoDa', 'creatoIl'])
+        && nuovo().giorno is string && nuovo().giorno.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && nuovo().importo is number && nuovo().importo > 0 && nuovo().importo <= 100000
+        && nuovo().aliquota in [0, 4, 5, 10, 22]
+        && nuovo().categoria in ['logistica', 'personale', 'materia', 'packaging', 'attrezzatura', 'servizi', 'marketing', 'capannone', 'altro']
+        && (!('voce' in nuovo()) || (testo(nuovo().voce) && nuovo().voce.size() <= 80))
+        && testo(nuovo().descrizione) && nuovo().descrizione.size() <= 200
+        && nuovo().pagamento in ['contanti', 'carta', 'bonifico', 'anticipata']
+        && (!('persona' in nuovo()) || (testo(nuovo().persona) && nuovo().persona.size() <= 80))
+        && (!('evento' in nuovo()) || (testo(nuovo().evento) && nuovo().evento.size() <= 200));
+    }
+    match /spese/{id} {
+      allow read: if titolare();
+      allow create: if titolare() && firmato() && spesaValida();
+      allow update: if titolare() && spesaValida()
+        && nuovo().creatoDa == resource.data.creatoDa && nuovo().creatoIl == resource.data.creatoIl;
+      allow delete: if titolare();
+    }
 
     // Tutto il resto è chiuso.
   }
