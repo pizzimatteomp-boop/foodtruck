@@ -86,7 +86,7 @@ test('persona nuova → abilitata dal titolare → entra con il ruolo cassa', as
   await accedi(matteo, MATTEO);
   await expect(matteo.getByRole('heading', { name: 'Ciao Matteo' })).toBeVisible();
   // Home del titolare: pagine divise per argomento.
-  await expect(matteo.getByRole('navigation', { name: 'Vendite' }).getByRole('link')).toHaveText([/Cassa/, /Piano eventi/, /Resoconto/]);
+  await expect(matteo.getByRole('navigation', { name: 'Vendite' }).getByRole('link')).toHaveText([/Cassa/, /Piano eventi/, /Resoconto/, /Report/]);
   await expect(matteo.getByRole('navigation', { name: 'Laboratorio e magazzino' })).toBeVisible();
   await apri(matteo, 'Persone');
   await expect(matteo).toHaveURL(/#\/persone$/);
@@ -753,9 +753,9 @@ test('cassa come Billy: quantità con ×, importo libero, contanti; importo digi
   expect((await pdfReport).suggestedFilename()).toBe('vegman-report-2026-11-07.pdf');
   await rep.getByLabel('Periodo').selectOption('scelto');
   await expect(rep).toContainText('Scegli il primo giorno');
-  await rep.getByLabel('Dal').fill('2026-10-01');
+  await rep.getByLabel('Dal', { exact: true }).fill('2026-10-01');
   await expect(rep).toContainText('01/10/2026 · solo scontrini veri');
-  await rep.getByLabel('Al').fill('2026-10-31');
+  await rep.getByLabel('Al', { exact: true }).fill('2026-10-31');
   await expect(rep).toContainText('dal 01/10/2026 al 31/10/2026');
   await expect(rep.getByRole('table', { name: 'Senza incasso' })).toHaveCount(0);
   await rep.screenshot({ path: 'test-results/report.png' });
