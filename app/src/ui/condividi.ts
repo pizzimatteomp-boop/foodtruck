@@ -20,6 +20,19 @@ function scarica(blob: Blob, nome: string) {
   setTimeout(() => URL.revokeObjectURL(a.href), 10000);
 }
 
+/** File qualsiasi (report PDF o CSV): menu di condivisione nell'app Android, scaricato nel browser. */
+export async function condividiFile(dati: Uint8Array | string, nome: string, tipo: string, titolo: string): Promise<void> {
+  const byte = typeof dati === 'string' ? new TextEncoder().encode(dati) : dati;
+  if (Capacitor.isNativePlatform()) {
+    const { Share } = await import('@capacitor/share');
+    const { Filesystem, Directory } = await import('@capacitor/filesystem');
+    const { uri } = await Filesystem.writeFile({ path: nome, data: base64(byte), directory: Directory.Cache });
+    await Share.share({ title: titolo, files: [uri], dialogTitle: titolo });
+    return;
+  }
+  scarica(new File([byte as BlobPart], nome, { type: tipo }), nome);
+}
+
 /** Apre il menu di condivisione. Restituisce false se nel browser si è solo scaricato il file. */
 export async function condividiScontrino(s: ScontrinoArchivio, pdf: Uint8Array): Promise<boolean> {
   const testo = messaggioInvio(s);

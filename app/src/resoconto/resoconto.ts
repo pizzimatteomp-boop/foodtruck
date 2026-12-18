@@ -35,6 +35,9 @@ export interface Resoconto {
   medio: number;
   perGiorno: { giorno: string; incasso: number; scontrini: number }[];
   perCassa: { cassa: string; incasso: number; scontrini: number }[];
+  perEvento: { evento: string; incasso: number; scontrini: number }[];
+  /** Totali per aliquota IVA (centesimi): lordo, imponibile e imposta. */
+  perAliquota: { aliquota: string; lordo: number; netto: number; iva: number }[];
   prodotti: RigaProdotto[];
   senzaIncasso: { tipo: TipoMovimento; nome: string; pezzi: number; costo: number; dettaglio: string }[];
   /** Costo materie dei prodotti venduti e dei movimenti senza incasso (centesimi). */
@@ -53,16 +56,24 @@ const netto = (lordoCent: number, aliquota: string) => {
   return Number.isFinite(a) ? Math.round(lordoCent / (1 + a / 100)) : lordoCent;
 };
 
-export function resoconto(scontriniTutti: readonly ScontrinoArchivio[], movimenti: readonly Movimento[], costi: Costi): Resoconto {
+/**
+ * Annulli: tolgono la vendita annullata se è nell'elenco (l'annullo può anche essere fuori periodo o di un'altra cassa).
+ * `soloVeri`: solo scontrini dell'Agenzia, anche se non ce n'è nessuno (report per periodo).
+ */
+export function resoconto(scontriniTutti: readonly ScontrinoArchivio[], movimenti: readonly Movimento[], costi: Costi, opzioni: { soloVeri?: boolean } = {}): Resoconto {
   // Con scontrini veri si guardano solo quelli; altrimenti quelli di prova.
-  const veri = scontriniTutti.some((s) => s.ambiente === 'agenzia');
+  const veri = opzioni.soloVeri || scontriniTutti.some((s) => s.ambiente === 'agenzia');
   const scontrini = scontriniTutti.filter((s) => s.ambiente === (veri ? 'agenzia' : 'simulatore'));
   const annullati = new Set(scontrini.filter((s) => s.tipo === 'A' && s.idtrxOriginale).map((s) => s.idtrxOriginale!));
-  const vendite = scontrini.filter((s) => s.tipo === 'V' && !annullati.has(s.idtrx));
+  const tutteLeVendite = scontrini.filter((s) => s.tipo === 'V');
+  const vendite = tutteLeVendite.filter((s) => !annullati.has(s.idtrx));
+  const nAnnullati = tutteLeVendite.length - vendite.length;
 
   let contanti = 0, carta = 0, nettoTot = 0;
   const giorni = new Map<string, { incasso: number; scontrini: number }>();
   const casse = new Map<string, { incasso: number; scontrini: number }>();
+  const eventi = new Map<string, { incasso: number; scontrini: number }>();
+  const aliquote = new Map<string, { lordo: number; netto: number }>();
   const prodotti = new Map<string, RigaProdotto>();
   for (const s of vendite) {
     const tot = Math.round(s.totale * 100);
@@ -71,10 +82,14 @@ export function resoconto(scontriniTutti: readonly ScontrinoArchivio[], moviment
     giorni.set(s.giorno, { incasso: g.incasso + tot, scontrini: g.scontrini + 1 });
     const c = casse.get(s.cassa) ?? { incasso: 0, scontrini: 0 };
     casse.set(s.cassa, { incasso: c.incasso + tot, scontrini: c.scontrini + 1 });
+    const ev = eventi.get(s.evento) ?? { incasso: 0, scontrini: 0 };
+    eventi.set(s.evento, { incasso: ev.incasso + tot, scontrini: ev.scontrini + 1 });
     for (const r of s.righe) {
       const lordo = Math.round(r.quantita * r.prezzo * 100);
       const n = netto(lordo, r.aliquota);
       nettoTot += n;
+      const al = aliquote.get(r.aliquota) ?? { lordo: 0, netto: 0 };
+      aliquote.set(r.aliquota, { lordo: al.lordo + lordo, netto: al.netto + n });
       const chiave = r.prodotto ?? '';
       const costo = r.prodotto ? costi.get(r.prodotto) : undefined;
       const x = prodotti.get(chiave) ?? {
@@ -112,10 +127,13 @@ export function resoconto(scontriniTutti: readonly ScontrinoArchivio[], moviment
   ])].sort((a, b) => a.localeCompare(b, 'it'));
   return {
     prova: !veri && scontrini.length > 0,
-    scontrini: vendite.length, annullati: annullati.size, contanti, carta, incasso, netto: nettoTot,
+    scontrini: vendite.length, annullati: nAnnullati, contanti, carta, incasso, netto: nettoTot,
     medio: vendite.length ? Math.round(incasso / vendite.length) : 0,
     perGiorno: [...giorni].sort((a, b) => a[0].localeCompare(b[0])).map(([giorno, v]) => ({ giorno, ...v })),
     perCassa: [...casse].sort((a, b) => b[1].incasso - a[1].incasso).map(([cassa, v]) => ({ cassa, ...v })),
+    perEvento: [...eventi].sort((a, b) => b[1].incasso - a[1].incasso).map(([evento, v]) => ({ evento, ...v })),
+    perAliquota: [...aliquote].sort((a, b) => (Number(a[0]) || 0) - (Number(b[0]) || 0) || a[0].localeCompare(b[0]))
+      .map(([aliquota, v]) => ({ aliquota, lordo: v.lordo, netto: v.netto, iva: v.lordo - v.netto })),
     prodotti: righe, senzaIncasso, costoVenduto, costoSenzaIncasso,
     margine: nettoTot - costoVenduto - costoSenzaIncasso,
     foodCost: nettoTot > 0 ? Math.round((costoVenduto / nettoTot) * 1000) / 10 : null,

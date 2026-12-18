@@ -737,6 +737,28 @@ test('cassa come Billy: quantità con ×, importo libero, contanti; importo digi
   await expect(res.getByRole('table', { name: 'Senza incasso' })).toContainText('Omaggio');
   await expect(res).toContainText('1 annullati (esclusi)');
   await res.screenshot({ path: 'test-results/resoconto.png' });
+  // report per periodo: solo scontrini veri (qui solo prove → nessuno), senza incasso del giorno, scarico CSV e PDF
+  await page.goto('/#/report');
+  const rep = page.getByRole('region', { name: 'Report' });
+  await rep.getByLabel('Periodo').selectOption('oggi');
+  await expect(rep).toContainText('07/11/2026 · solo scontrini veri');
+  await expect(rep).toContainText('Nessuno scontrino vero in questo periodo.');
+  await expect(rep.getByLabel('Incassi')).toContainText('Incasso0,00 €');
+  await expect(rep.getByRole('table', { name: 'Senza incasso' })).toContainText('Omaggio');
+  const csv = page.waitForEvent('download');
+  await rep.getByRole('button', { name: '⬇ CSV (Excel)' }).click();
+  expect((await csv).suggestedFilename()).toBe('vegman-report-2026-11-07.csv');
+  const pdfReport = page.waitForEvent('download');
+  await rep.getByRole('button', { name: '⬇ PDF' }).click();
+  expect((await pdfReport).suggestedFilename()).toBe('vegman-report-2026-11-07.pdf');
+  await rep.getByLabel('Periodo').selectOption('scelto');
+  await expect(rep).toContainText('Scegli il primo giorno');
+  await rep.getByLabel('Dal').fill('2026-10-01');
+  await expect(rep).toContainText('01/10/2026 · solo scontrini veri');
+  await rep.getByLabel('Al').fill('2026-10-31');
+  await expect(rep).toContainText('dal 01/10/2026 al 31/10/2026');
+  await expect(rep.getByRole('table', { name: 'Senza incasso' })).toHaveCount(0);
+  await rep.screenshot({ path: 'test-results/report.png' });
 });
 
 test('produzione dal telefono → etichetta stampata da sola dalla stazione sul computer', async ({ browser }) => {

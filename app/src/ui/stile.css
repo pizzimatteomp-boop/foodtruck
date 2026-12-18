@@ -552,3 +552,7 @@ input.corto { width: 80px; }
 /* Conteggio di una chiusura («Casse da contare») */
 .conta-chiusura { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--bordo, #ddd); }
 .conta-chiusura:first-of-type { border-top: 0; }
+
+/* Report per periodo: filtri affiancati quando c'è spazio */
+.report-filtri { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 180px), 1fr)); gap: 8px; }
+.report-filtri .campo select, .report-filtri .campo input { width: 100%; min-width: 0; }

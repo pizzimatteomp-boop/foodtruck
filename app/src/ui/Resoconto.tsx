@@ -36,9 +36,8 @@ export function Resoconto({ db }: { db: Firestore }) {
   );
 }
 
-function ResocontoEvento({ db, evento }: { db: Firestore; evento: string }) {
-  const sc = useScontriniEvento(db, evento);
-  const mov = useMovimentiEvento(db, evento, true);
+/** Costo per pezzo di ogni prodotto, ai prezzi di oggi. */
+export function useCosti(db: Firestore): { costi: Costi; caricato: boolean } {
   const pro = useRaccolta<Prodotto>(db, 'prodotti');
   const ing = useRaccolta<Ingrediente>(db, 'ingredienti');
   const art = useRaccolta<Articolo>(db, 'articoli');
@@ -50,8 +49,15 @@ function ResocontoEvento({ db, evento }: { db: Firestore; evento: string }) {
       return [p.id, { costo: c.costoUnitario.toNumber(), completo: c.completo, nome: p.nome }] as const;
     }));
   }, [pro.dati, ing.dati, art.dati, acq.dati]);
+  return { costi, caricato: pro.caricato };
+}
+
+function ResocontoEvento({ db, evento }: { db: Firestore; evento: string }) {
+  const sc = useScontriniEvento(db, evento);
+  const mov = useMovimentiEvento(db, evento, true);
+  const { costi, caricato } = useCosti(db);
   const r = useMemo(() => resoconto(sc.dati, mov.dati, costi), [sc.dati, mov.dati, costi]);
-  if (!sc.caricato || !pro.caricato) return <p class="nota">Carico…</p>;
+  if (!sc.caricato || !caricato) return <p class="nota">Carico…</p>;
   return (
     <div class="resoconto">
       {r.prova && <p class="simulatore" role="note">Solo scontrini di <strong>prova</strong> (simulatore): numeri non fiscali.</p>}
