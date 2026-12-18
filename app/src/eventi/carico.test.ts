@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest';
 import type { Prodotto } from '../foodcost/modello';
 import type { VoceMagazzino } from '../magazzino/inventario';
 import {
-  daCaricare, daProdurre, numeroPrevisione, percentualiReali, pezziPrevisti, pianoDiCarico, previsioneDiBase, sommaPercentuali, testoManca,
+  daCaricare, daProdurre, menuIniziale, numeroPrevisione, percentualiEffettive, pezziPrevisti, pianoDiCarico, previsioneDiBase,
+  quoteProdotto, stimaReale, testoManca, venditePerEvento,
 } from './carico';
 
 // Dati inventati.
@@ -27,7 +28,6 @@ describe('previsione dell\'evento', () => {
   it('valori di base: salvati, altrimenti la quota delle vendite del prodotto (solo vendibili)', () => {
     expect(previsioneDiBase(prodotti)).toEqual({ kebab: { modo: '%', valore: 34.5 }, patate: { modo: '%', valore: 14.7 }, tempeh: { modo: '%', valore: 0 } });
     expect(previsioneDiBase(prodotti, { tempeh: { modo: 'pz', valore: 60 } }).tempeh).toEqual({ modo: 'pz', valore: 60 });
-    expect(sommaPercentuali({ a: { modo: '%', valore: 34.5 }, b: { modo: '%', valore: 14.7 }, c: { modo: 'pz', valore: 60 } })).toBe(49.2);
   });
 
   it('numeri scritti a mano', () => {
@@ -38,17 +38,55 @@ describe('previsione dell\'evento', () => {
   });
 
   it('pezzi: % del fatturato / prezzo × scorta, arrotondati in su; pezzi fissi senza scorta', () => {
-    const prev = { kebab: { modo: '%' as const, valore: 34.5 }, patate: { modo: '%' as const, valore: 14.7 }, tempeh: { modo: 'pz' as const, valore: 60 } };
+    // pesi 69 e 131 = 34,5% e 65,5% (le % fanno sempre 100)
+    const prev = { kebab: { modo: '%' as const, valore: 69 }, patate: { modo: '%' as const, valore: 131 }, tempeh: { modo: 'pz' as const, valore: 60 } };
     const p = pezziPrevisti(prodotti, prev, 3000, 15);
-    // kebab: 3000×34,5% = 1035 € / 12 = 86,25 × 1,15 = 99,19 → 100; patate: 441 € / 5 = 88,2 × 1,15 = 101,43 → 102
+    // kebab: 3000×34,5% = 1035 € / 12 = 86,25 × 1,15 = 99,19 → 100; patate: 1965 € / 5 = 393 × 1,15 = 451,95 → 452
     expect(p).toEqual([
-      { id: 'patate', nome: 'Patate', modo: '%', pezzi: 102, incasso: 441 },
+      { id: 'patate', nome: 'Patate', modo: '%', pezzi: 452, incasso: 1965 },
       { id: 'kebab', nome: 'Kebab', modo: '%', pezzi: 100, incasso: 1035 },
       { id: 'tempeh', nome: 'Tempeh', modo: 'pz', pezzi: 60, incasso: 600 },
     ]);
     expect(pezziPrevisti(prodotti, prev, 0, 15).map((x) => x.id)).toEqual(['tempeh']);
     expect(pezziPrevisti([{ ...kebab, prezzo: 0 }], prev, 3000, 0)).toEqual([]);
     expect(pezziPrevisti(prodotti, { kebab: { modo: '%', valore: 0 } }, 3000, 0)).toEqual([]);
+    // solo i prodotti in menu all'evento: il kebab da solo vale il 100%
+    expect(pezziPrevisti(prodotti, prev, 3000, 0, ['kebab', 'tempeh']).map((x) => [x.id, x.pezzi, x.incasso])).toEqual([['kebab', 250, 3000], ['tempeh', 60, 600]]);
+    expect(pezziPrevisti(prodotti, prev, 3000, 0, [])).toEqual([]);
+  });
+
+  it('prodotti in menu all\'evento e % che fanno sempre 100', () => {
+    const conMenu = [mayo, { ...kebab, inMenu: true }, patate, { ...tempeh, inMenu: true }];
+    expect(menuIniziale(conMenu)).toEqual(['kebab', 'tempeh']);
+    expect(menuIniziale(conMenu, { voci: { patate: { modo: '%', valore: 10 }, kebab: { modo: '%', valore: 0 } } })).toEqual(['patate']);
+    expect(menuIniziale(conMenu, { voci: {}, menu: ['patate', 'sparito', 'mayo'] })).toEqual(['patate']);
+    const prev = { kebab: { modo: '%' as const, valore: 30 }, patate: { modo: '%' as const, valore: 10 }, tempeh: { modo: 'pz' as const, valore: 60 }, x: { modo: '%' as const, valore: 0 } };
+    expect(percentualiEffettive(prev)).toEqual({ kebab: 75, patate: 25 });
+    expect(percentualiEffettive(prev, ['kebab', 'tempeh'])).toEqual({ kebab: 100 });
+    expect(percentualiEffettive(prev, new Set<string>())).toEqual({});
+  });
+
+  it('come cambiano le %: vendite per evento, quote e stima dagli ultimi eventi', () => {
+    const v = (evento: string, idtrx: string, righe: { prodotto?: string; quantita: number; prezzo: number }[]) => ({ tipo: 'V' as const, evento, idtrx, righe });
+    const scontrini = [
+      v('e1', '1', [{ prodotto: 'kebab', quantita: 6, prezzo: 10 }, { prodotto: 'patate', quantita: 8, prezzo: 5 }]), // 60 + 40
+      v('e2', '2', [{ prodotto: 'kebab', quantita: 15, prezzo: 10 }, { prodotto: 'tempeh', quantita: 5, prezzo: 10 }, { quantita: 1, prezzo: 99 }]), // 150 + 50
+      v('e2', '3', [{ prodotto: 'patate', quantita: 100, prezzo: 5 }]),
+      { tipo: 'A' as const, evento: 'e2', idtrx: '4', idtrxOriginale: '3', righe: [] },
+      v('e3', '5', []),
+    ];
+    const eventi = [{ id: 'e2', nome: 'Fiera', dal: '2026-12-10' }, { id: 'e1', nome: 'Sagra', dal: '2026-11-01' }, { id: 'e3', nome: 'Vuoto', dal: '2026-12-12' }];
+    const storia = venditePerEvento(scontrini as never, eventi);
+    expect(storia).toEqual([
+      { evento: 'e1', nome: 'Sagra', dal: '2026-11-01', totale: 100, incassi: { kebab: 60, patate: 40 } },
+      { evento: 'e2', nome: 'Fiera', dal: '2026-12-10', totale: 200, incassi: { kebab: 150, tempeh: 50 } },
+    ]);
+    expect(quoteProdotto(storia, 'kebab')).toEqual([60, 75]);
+    expect(quoteProdotto(storia, 'tempeh')).toEqual([null, 25]);
+    // kebab: 210/300 = 70%; patate solo dove c'era: 40/100 = 40%; tempeh 50/200 = 25%
+    expect(stimaReale(storia)).toEqual({ kebab: 70, patate: 40, tempeh: 25 });
+    expect(stimaReale(storia, 1)).toEqual({ kebab: 75, tempeh: 25 });
+    expect(stimaReale([])).toBeNull();
   });
 
   it('piano di carico: ricette scomposte, semilavorati pronti, confezioni in su, confronto con lo stock', () => {
@@ -69,16 +107,6 @@ describe('previsione dell\'evento', () => {
     expect(testoManca({ ...r[0]!, manca: 30, confezione: null })).toBe('da comprare: 30 pz');
   });
 
-  it('% reali dalle vendite della cassa, annullati esclusi', () => {
-    const s = [
-      { tipo: 'V' as const, idtrx: '1', righe: [{ quantita: 3, prezzo: 12, prodotto: 'kebab' }, { quantita: 1, prezzo: 4 }] },
-      { tipo: 'V' as const, idtrx: '2', righe: [{ quantita: 2, prezzo: 5, prodotto: 'patate' }, { quantita: 1, prezzo: 12, prodotto: 'kebab' }] },
-      { tipo: 'V' as const, idtrx: '3', righe: [{ quantita: 10, prezzo: 5, prodotto: 'patate' }] },
-      { tipo: 'A' as const, idtrx: '4', idtrxOriginale: '3', righe: [] },
-    ];
-    expect(percentualiReali(s as never)).toEqual({ kebab: 82.8, patate: 17.2 });
-    expect(percentualiReali([])).toBeNull();
-  });
 
   it('lista di produzione: semilavorati mancanti negli eventi non finiti, meno quanto prodotto dopo il piano', () => {
     const riga = (manca: number | null) => ({ chiave: 'semilavorato-mayo', nome: 'Mayo', unita: 'g', sezione: 'semilavorato' as const, manca });
@@ -109,11 +137,13 @@ describe('pezziInsieme (carico per più eventi)', () => {
       { nome: 'Sabato', previsione: { fatturato: 1000, scorta: 0, voci: {} } },
       { nome: 'Domenica', previsione: { fatturato: 2000, scorta: 10, voci: { t: { modo: 'pz', valore: 20 } } } },
       { nome: 'Lunedì', previsione: null },
+      { nome: 'Venerdì', previsione: { fatturato: 500, scorta: 0, voci: {}, menu: ['t'] } },
     ]);
-    // Sabato: kebab 1000×50%/10 = 50, tempeh 60 fissi; Domenica: kebab 2000×50%/10×1,1 = 110, tempeh 20
+    // il kebab è l'unico a % → vale il 100%. Sabato: 1000/10 = 100, tempeh 60 fissi; Domenica: 2000/10×1,1 = 220, tempeh 20;
+    // Venerdì: solo tempeh in menu (60)
     const somma = (id: string) => r.pezzi.filter((p) => p.id === id).reduce((t, p) => t + p.pezzi, 0);
-    expect(somma('k')).toBe(160);
-    expect(somma('t')).toBe(80);
+    expect(somma('k')).toBe(320);
+    expect(somma('t')).toBe(140);
     expect(r.senza).toEqual(['Lunedì']);
   });
 });

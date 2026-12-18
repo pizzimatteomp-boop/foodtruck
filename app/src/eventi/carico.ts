@@ -35,9 +35,26 @@ export function previsioneDiBase(prodotti: readonly Prodotto[], salvata?: Previs
   return out;
 }
 
-/** Somma delle % (dovrebbe fare 100 per i prodotti a percentuale). */
-export function sommaPercentuali(prev: Previsione): number {
-  return Math.round(Object.values(prev).reduce((t, v) => t + (v.modo === '%' ? v.valore : 0), 0) * 10) / 10;
+/**
+ * Prodotti in menu all'evento (deciso con Matteo il 18/12/2026): quelli scelti nella previsione dell'evento;
+ * per una previsione di prima (senza scelta) quelli con un valore; per un evento nuovo quelli con «In menu».
+ */
+export function menuIniziale(prodotti: readonly Prodotto[], salvata?: { voci: Previsione; menu?: readonly string[] } | null): string[] {
+  const ids = new Set(vendibili(prodotti).map((p) => p.id));
+  if (salvata?.menu) return salvata.menu.filter((id) => ids.has(id));
+  if (salvata) return vendibili(prodotti).filter((p) => (salvata.voci[p.id]?.valore ?? 0) > 0).map((p) => p.id);
+  return vendibili(prodotti).filter((p) => p.inMenu === true).map((p) => p.id);
+}
+
+/**
+ * % effettive (sempre 100 in tutto): i valori a percentuale dei prodotti in menu sono pesi, riportati a 100.
+ * `menu` null = tutti i prodotti. Pezzi fissi e prodotti fuori menu non ci sono.
+ */
+export function percentualiEffettive(prev: Previsione, menu?: ReadonlySet<string> | readonly string[] | null): Record<string, number> {
+  const dentro = menu ? new Set(menu) : null;
+  const pesi = Object.entries(prev).filter(([id, v]) => v.modo === '%' && v.valore > 0 && (!dentro || dentro.has(id)));
+  const tot = pesi.reduce((t, [, v]) => t + v.valore, 0);
+  return Object.fromEntries(pesi.map(([id, v]) => [id, (v.valore / tot) * 100]));
 }
 
 /** «23,5» → 23.5; vuoto → 0. */
@@ -55,11 +72,14 @@ export interface PezziPrevisti { id: string; nome: string; modo: Modo; pezzi: nu
  * Pezzi da preparare per prodotto: a % → fatturato × % / prezzo × (1 + scorta), arrotondato in su;
  * pezzi fissi → così come sono (niente scorta). Prodotti a 0 o senza prezzo esclusi.
  */
-export function pezziPrevisti(prodotti: readonly Prodotto[], prev: Previsione, fatturato: number, scorta: number): PezziPrevisti[] {
+export function pezziPrevisti(prodotti: readonly Prodotto[], prev: Previsione, fatturato: number, scorta: number, menu?: readonly string[] | null): PezziPrevisti[] {
   const out: PezziPrevisti[] = [];
+  const dentro = menu ? new Set(menu) : null;
+  const perc = percentualiEffettive(prev, dentro);
   for (const p of vendibili(prodotti)) {
-    const v = prev[p.id];
-    if (!v || !(v.valore > 0)) continue;
+    const v0 = prev[p.id];
+    if (!v0 || !(v0.valore > 0) || (dentro && !dentro.has(p.id))) continue;
+    const v = v0.modo === '%' ? { modo: '%' as const, valore: perc[p.id] ?? 0 } : v0;
     if (v.modo === 'pz') { out.push({ id: p.id, nome: p.nome, modo: 'pz', pezzi: Math.ceil(v.valore), incasso: Math.ceil(v.valore) * p.prezzo }); continue; }
     if (!(p.prezzo > 0) || !(fatturato > 0)) continue;
     const base = (fatturato * v.valore) / 100 / p.prezzo;
@@ -76,14 +96,14 @@ export function pezziPrevisti(prodotti: readonly Prodotto[], prev: Previsione, f
 export function pezziInsieme(
   prodotti: readonly Prodotto[],
   base: Previsione | null | undefined,
-  eventi: readonly { nome: string; previsione: { fatturato: number; scorta: number; voci: Previsione } | null }[],
+  eventi: readonly { nome: string; previsione: { fatturato: number; scorta: number; voci: Previsione; menu?: readonly string[] } | null }[],
 ): { pezzi: PezziPrevisti[]; senza: string[] } {
   const pezzi: PezziPrevisti[] = [];
   const senza: string[] = [];
   for (const e of eventi) {
     if (!e.previsione) { senza.push(e.nome); continue; }
     const voci = { ...previsioneDiBase(prodotti, base), ...e.previsione.voci };
-    pezzi.push(...pezziPrevisti(prodotti, voci, e.previsione.fatturato, e.previsione.scorta));
+    pezzi.push(...pezziPrevisti(prodotti, voci, e.previsione.fatturato, e.previsione.scorta, e.previsione.menu ?? null));
   }
   return { pezzi, senza };
 }
@@ -225,23 +245,6 @@ export function testoManca(r: Pick<RigaCarico, 'manca' | 'unita' | 'confezione' 
 
 export const NOMI_SEZIONE_CARICO: Record<Sezione, string> = { alimentare: 'Cibo', semilavorato: 'Semilavorati (pronti)', packaging: 'Packaging' };
 
-/**
- * % reali del fatturato per prodotto, dalle vendite della cassa (scontrini non annullati, solo righe
- * di prodotto). Restituisce null se non ci sono vendite.
- */
-export function percentualiReali(scontrini: readonly Pick<ScontrinoArchivio, 'tipo' | 'idtrx' | 'idtrxOriginale' | 'righe'>[]): Record<string, number> | null {
-  const annullati = new Set(scontrini.filter((s) => s.tipo === 'A' && s.idtrxOriginale).map((s) => s.idtrxOriginale!));
-  const incasso = new Map<string, number>();
-  for (const s of scontrini) {
-    if (s.tipo !== 'V' || annullati.has(s.idtrx)) continue;
-    for (const r of s.righe) if (r.prodotto) incasso.set(r.prodotto, (incasso.get(r.prodotto) ?? 0) + r.quantita * r.prezzo);
-  }
-  const tot = [...incasso.values()].reduce((t, x) => t + x, 0);
-  if (!(tot > 0)) return null;
-  const out: Record<string, number> = {};
-  for (const [id, x] of incasso) out[id] = Math.round((x / tot) * 1000) / 10;
-  return out;
-}
 
 export interface DaProdurre { id: string; nome: string; unita: string; evento: string; dal: string; serve: number; fatto: number; resta: number }
 
@@ -270,6 +273,51 @@ export function daProdurre(
       const resta = arrot(r.manca - fatto);
       if (resta > 0) out.push({ id, nome: r.nome, unita: r.unita, evento: c.evento, dal: c.dal, serve: r.manca, fatto: arrot(fatto), resta });
     }
+  }
+  return out;
+}
+
+/** Vendite di un evento per prodotto (euro, IVA inclusa): base per vedere come cambiano le %. */
+export interface VenditeEvento { evento: string; nome: string; dal: string; totale: number; incassi: Record<string, number> }
+
+/** Eventi con vendite di prodotti (annullati esclusi), dal più vecchio. */
+export function venditePerEvento(
+  scontrini: readonly Pick<ScontrinoArchivio, 'tipo' | 'idtrx' | 'idtrxOriginale' | 'righe' | 'evento'>[],
+  eventi: readonly { id: string; nome: string; dal: string }[],
+): VenditeEvento[] {
+  const annullati = new Set(scontrini.filter((s) => s.tipo === 'A' && s.idtrxOriginale).map((s) => s.idtrxOriginale!));
+  const per = new Map<string, Record<string, number>>();
+  for (const s of scontrini) {
+    if (s.tipo !== 'V' || annullati.has(s.idtrx)) continue;
+    const m = per.get(s.evento) ?? {};
+    for (const r of s.righe) if (r.prodotto) m[r.prodotto] = (m[r.prodotto] ?? 0) + r.quantita * r.prezzo;
+    per.set(s.evento, m);
+  }
+  const out: VenditeEvento[] = [];
+  for (const e of eventi) {
+    const incassi = per.get(e.id);
+    const totale = incassi ? Object.values(incassi).reduce((t, x) => t + x, 0) : 0;
+    if (totale > 0) out.push({ evento: e.id, nome: e.nome, dal: e.dal, totale, incassi: incassi! });
+  }
+  return out.sort((a, b) => a.dal.localeCompare(b.dal) || a.nome.localeCompare(b.nome, 'it'));
+}
+
+/** Quota (%) di un prodotto in ogni evento; null dove non era venduto (non in menu). */
+export const quoteProdotto = (storia: readonly VenditeEvento[], id: string): (number | null)[] =>
+  storia.map((e) => (e.incassi[id] ? (e.incassi[id]! / e.totale) * 100 : null));
+
+/**
+ * Stima dalle vendite vere: ultimi `n` eventi, media pesata sull'incasso e solo negli eventi in cui il prodotto
+ * c'era (un evento senza tempeh non abbassa la sua quota). null senza vendite.
+ */
+export function stimaReale(storia: readonly VenditeEvento[], n = 5): Record<string, number> | null {
+  const ultimi = storia.slice(-n);
+  if (!ultimi.length) return null;
+  const ids = new Set(ultimi.flatMap((e) => Object.keys(e.incassi)));
+  const out: Record<string, number> = {};
+  for (const id of ids) {
+    const con = ultimi.filter((e) => (e.incassi[id] ?? 0) > 0);
+    out[id] = (con.reduce((t, e) => t + e.incassi[id]!, 0) / con.reduce((t, e) => t + e.totale, 0)) * 100;
   }
   return out;
 }

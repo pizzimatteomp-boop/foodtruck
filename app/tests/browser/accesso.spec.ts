@@ -883,11 +883,24 @@ test('inventario: confezioni con + e −, sfuso, conta che resta nel telefono, r
   await piano.getByLabel('Previsione di Pane e olio').fill('50');
   await piano.getByLabel('Modo di Wrap di prova').selectOption('pz');
   await piano.getByLabel('Previsione di Wrap di prova').fill('20');
-  // Pane e olio: 1000 € × 50% / 4 € = 125 × 1,15 = 143,75 → 144; Wrap 20 fissi
+  // le % fanno sempre 100: Pane e olio è l'unico a % → 100%; poi Burger con lo stesso peso → 50% e 50%
+  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 100%');
+  await piano.getByLabel('Previsione di Burger di prova').fill('50');
+  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 50%');
+  // il Burger non c'è a questo evento: si toglie dal menu e Pane e olio torna al 100%
+  await piano.getByLabel('Burger di prova in menu').uncheck();
+  await expect(prodottiPrev).not.toContainText('Burger di prova');
+  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 100%');
+  await piano.getByText(/^Non in menu a questo evento · \d/).click();
+  await expect(piano.getByRole('list', { name: 'Prodotti non in menu' })).toContainText('Burger di prova');
+  // Pane e olio: 1000 € × 100% / 4 € = 250 × 1,15 = 287,5 → 288; Wrap 20 fissi
   const pezziPrev = piano.getByRole('table', { name: 'Pezzi previsti' });
-  await expect(pezziPrev.getByRole('row', { name: /Pane e olio/ })).toContainText('144');
+  await expect(pezziPrev.getByRole('row', { name: /Pane e olio/ })).toContainText('288');
   await expect(pezziPrev.getByRole('row', { name: /Wrap di prova/ })).toContainText('20 (fissi)');
-  await expect(piano).toContainText('Somma delle %: 50%');
+  await expect(pezziPrev).not.toContainText('Burger');
+  // come cambiano le %: dalle vendite (di prova) degli eventi passati
+  await piano.getByText('📈 Come cambiano le % (evento per evento)').click();
+  await expect(piano.getByRole('img', { name: 'Quota di Pane e olio evento per evento' })).toBeVisible();
   await piano.getByRole('button', { name: 'Salva e prepara il piano di carico' }).click();
   await expect(piano.getByRole('status')).toContainText('Piano di carico pronto');
   await tel.screenshot({ path: 'test-results/piano-eventi.png', fullPage: true });

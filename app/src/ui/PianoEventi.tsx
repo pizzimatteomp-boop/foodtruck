@@ -9,8 +9,8 @@ import type { ScontrinoArchivio } from '../cassa/archivio';
 import { oggi } from '../dati/oggi';
 import { useRaccolta } from '../dati/useRaccolta.db';
 import {
-  daCaricare, ErrorePrevisione, NOMI_SEZIONE_CARICO, numeroPrevisione, percentualiReali, pezziPrevisti, pianoDiCarico,
-  eventiDiInsieme, pezziInsieme, previsioneDiBase, SCORTA_BASE, sommaPercentuali, testoManca, type Modo, type Previsione,
+  daCaricare, ErrorePrevisione, menuIniziale, NOMI_SEZIONE_CARICO, numeroPrevisione, percentualiEffettive, pezziPrevisti, pianoDiCarico,
+  eventiDiInsieme, pezziInsieme, previsioneDiBase, quoteProdotto, SCORTA_BASE, stimaReale, testoManca, venditePerEvento, type Modo, type Previsione,
 } from '../eventi/carico';
 import { salvaBasePrevisione, salvaCalendario, salvaCarico, salvaCaricoInsieme, salvaPrevisione, useCarichi, useBasePrevisione, useCalendario, usePrevisione, type BasePrevisione, type PrevisioneEvento } from '../eventi/carico.db';
 import { eventiDalCalendario, eventiNuovi, indirizzoValido, leggiCsv, type EventoCalendario } from '../eventi/calendario';
@@ -19,9 +19,13 @@ import { cronologici, descriviEvento, ErroreEvento, eventiPerCassa, eventoDelGio
 import { creaEvento, eliminaEvento, legatiAllEvento, modificaEvento, testoLegati } from '../eventi/eventi.db';
 import type { Prodotto } from '../foodcost/modello';
 import { euro } from './formato';
+import { Grafico } from './Grafico';
 import { useStockMagazzino } from './stockMagazzino';
 
 const testo = (n: number) => (n ? String(n).replace('.', ',') : '');
+const perc = (n: number) => `${(Math.round(n * 10) / 10).toString().replace('.', ',')}%`;
+/** Eventi usati per la stima delle % dalle vendite vere. */
+const ULTIMI_EVENTI = 5;
 
 export function PianoEventi({ db }: { db: Firestore }) {
   const ev = useRaccolta<Evento>(db, 'eventi');
@@ -274,6 +278,7 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
   const [fatturato, setFatturato] = useState(testo(salvata?.fatturato ?? 0));
   const [scorta, setScorta] = useState(String(salvata?.scorta ?? base?.scorta ?? SCORTA_BASE));
   const [righe, setRighe] = useState<Record<string, Riga> | null>(null);
+  const [sceltaMenu, setSceltaMenu] = useState<string[] | null>(null);
   const [esito, setEsito] = useState<{ testo: string; errore: boolean } | null>(null);
   const [occupato, setOccupato] = useState(false);
 
@@ -285,11 +290,17 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
   }, [pro.dati, base, salvata]);
   const r = righe ?? iniziali;
 
-  // con scontrini veri si usano solo quelli, come nel resoconto
-  const reali = useMemo(() => {
+  // Prodotti in menu all'evento: scelti qui; all'inizio quelli dell'evento salvato, altrimenti quelli con «In menu».
+  const menu = sceltaMenu ?? menuIniziale(pro.dati, salvata);
+  const inMenu = new Set(menu);
+
+  // come cambiano le %: vendite evento per evento (con scontrini veri solo quelli, come nel resoconto)
+  const storia = useMemo(() => {
     const veri = sc.dati.some((s) => s.ambiente === 'agenzia');
-    return { perc: percentualiReali(sc.dati.filter((s) => s.ambiente === (veri ? 'agenzia' : 'simulatore'))), prova: !veri };
-  }, [sc.dati]);
+    return { eventi: venditePerEvento(sc.dati.filter((s) => s.ambiente === (veri ? 'agenzia' : 'simulatore')), eventi), prova: !veri };
+  }, [sc.dati, eventi]);
+  const stima = useMemo(() => stimaReale(storia.eventi, ULTIMI_EVENTI), [storia]);
+  const baseEffettive = useMemo(() => percentualiEffettive(previsioneDiBase(pro.dati, base?.voci)), [pro.dati, base]);
 
   const numeri = (() => {
     try {
@@ -303,7 +314,8 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
       return { voci: {} as Previsione, fatturato: 0, scorta: 0, errore: e instanceof ErrorePrevisione ? e.message : 'Numeri non validi.' };
     }
   })();
-  const pezzi = useMemo(() => pezziPrevisti(pro.dati, numeri.voci, numeri.fatturato, numeri.scorta), [pro.dati, JSON.stringify(numeri)]);
+  const effettive = percentualiEffettive(numeri.voci, inMenu);
+  const pezzi = useMemo(() => pezziPrevisti(pro.dati, numeri.voci, numeri.fatturato, numeri.scorta, menu), [pro.dati, JSON.stringify(numeri), menu.join()]);
   const piano = useMemo(() => {
     if (!magazzino) return null;
     const stock = new Map(magazzino.stock.map((s) => [s.chiave, s.teorico] as const));
@@ -311,14 +323,17 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
   }, [pezzi, pro.dati, magazzino]);
 
   if (!pro.caricato) return <p class="nota">Carico…</p>;
-  const somma = sommaPercentuali(numeri.voci);
   const cambia = (id: string, x: Partial<Riga>) => setRighe({ ...r, [id]: { ...(r[id] ?? { modo: '%', testo: '' }), ...x } });
+  const cambiaMenu = (id: string, dentro: boolean) => setSceltaMenu(dentro ? [...menu, id] : menu.filter((x) => x !== id));
   const usaReali = () => {
-    if (!reali.perc) return;
+    if (!stima) return;
     const n: Record<string, Riga> = { ...r };
-    for (const p of vendibili) if ((n[p.id]?.modo ?? '%') === '%') n[p.id] = { modo: '%', testo: testo(reali.perc[p.id] ?? 0) };
+    for (const p of vendibili) {
+      if (!inMenu.has(p.id) || (n[p.id]?.modo ?? '%') !== '%' || stima[p.id] === undefined) continue;
+      n[p.id] = { modo: '%', testo: testo(Math.round(stima[p.id]! * 10) / 10) };
+    }
     setRighe(n);
-    setEsito({ testo: 'Messe le % reali delle vendite in cassa: controlla e salva.', errore: false });
+    setEsito({ testo: `Messe le % vendute negli ultimi ${Math.min(ULTIMI_EVENTI, storia.eventi.length)} eventi (i prodotti mai venduti restano come prima): controlla e salva.`, errore: false });
   };
 
   async function salvaBase() {
@@ -331,7 +346,7 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
     if (!piano) return;
     setOccupato(true);
     try {
-      const questa = { fatturato: numeri.fatturato, scorta: numeri.scorta, voci: numeri.voci };
+      const questa = { fatturato: numeri.fatturato, scorta: numeri.scorta, voci: numeri.voci, menu };
       await salvaPrevisione(db, evento.id, questa);
       if (unico && compagni.length > 1) {
         // carico unico: si ricalcola con la previsione appena salvata e quelle salvate degli altri eventi
@@ -359,30 +374,65 @@ function Previsione({ db, evento, eventi, base, salvata }: { db: Firestore; even
         <label class="campo"><span>Scorta in più (%)</span><input aria-label="Scorta in più" inputMode="decimal" value={scorta} onInput={(e) => setScorta(e.currentTarget.value)} /></label>
       </div>
 
-      <h2>Prodotti</h2>
-      <p class="nota">Per ogni prodotto la % del fatturato oppure, per chi non segue il fatturato (es. tempeh), i pezzi fissi da portare. Somma delle %: <strong class={Math.abs(somma - 100) > 0.5 ? 'oltre' : ''}>{String(somma).replace('.', ',')}%</strong>{Math.abs(somma - 100) > 0.5 ? ' (dovrebbe fare 100)' : ''}.</p>
+      <h2>Prodotti in menu a questo evento</h2>
+      <p class="nota">Per ogni prodotto scrivi quanto pesa sul fatturato (es. 34,5) oppure i pezzi fissi (es. tempeh): le % si riportano sempre a <strong>100%</strong> tra i prodotti in menu.{stima ? ` «reale» = venduto negli ultimi ${Math.min(ULTIMI_EVENTI, storia.eventi.length)} eventi${storia.prova ? ' (scontrini di prova)' : ''}.` : ''}</p>
       <ul class="persone previsione" aria-label="Prodotti della previsione">
-        {vendibili.map((p) => {
+        {vendibili.filter((p) => inMenu.has(p.id)).map((p) => {
           const x = r[p.id] ?? { modo: '%' as Modo, testo: '' };
           return (
             <li key={p.id}>
-              <div class="nome"><strong>{p.nome}</strong> <small>{euro(p.prezzo)}{reali.perc ? ` · reale ${String(reali.perc[p.id] ?? 0).replace('.', ',')}%` : ''}</small></div>
+              <label class="nome spunta"><input type="checkbox" checked aria-label={`${p.nome} in menu`} onChange={() => cambiaMenu(p.id, false)} />
+                <span><strong>{p.nome}</strong> <small>{euro(p.prezzo)}{stima?.[p.id] !== undefined ? ` · reale ${perc(stima[p.id]!)}` : ''}</small></span></label>
               <div class="valore">
                 <input aria-label={`Previsione di ${p.nome}`} inputMode="decimal" placeholder="0" value={x.testo} onInput={(e) => cambia(p.id, { testo: e.currentTarget.value })} />
                 <select aria-label={`Modo di ${p.nome}`} value={x.modo} onChange={(e) => cambia(p.id, { modo: e.currentTarget.value as Modo })}>
                   <option value="%">% fatturato</option>
                   <option value="pz">pezzi fissi</option>
                 </select>
+                <strong class="effettiva" aria-label={`Quota di ${p.nome}`}>{x.modo === '%' ? `= ${perc(effettive[p.id] ?? 0)}` : 'fissi'}</strong>
               </div>
             </li>
           );
         })}
       </ul>
+      {!menu.length && <p class="errore" role="alert">Nessun prodotto in menu: spuntane almeno uno qui sotto.</p>}
+      {vendibili.some((p) => !inMenu.has(p.id)) && (
+        <details class="fuori-menu">
+          <summary>Non in menu a questo evento · {vendibili.filter((p) => !inMenu.has(p.id)).length}</summary>
+          <ul class="persone" aria-label="Prodotti non in menu">
+            {vendibili.filter((p) => !inMenu.has(p.id)).map((p) => (
+              <li key={p.id}><label class="spunta"><input type="checkbox" checked={false} aria-label={`${p.nome} in menu`} onChange={() => cambiaMenu(p.id, true)} /> {p.nome} <small>{euro(p.prezzo)}</small></label></li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div class="comandi">
-        {reali.perc && <button type="button" class="secondario piccolo" onClick={usaReali}>Usa le % reali{reali.prova ? ' (prova)' : ''}</button>}
-        <button type="button" class="secondario piccolo" onClick={() => { setRighe(null); setEsito(null); }}>Ripristina</button>
+        {stima && <button type="button" class="secondario piccolo" onClick={usaReali}>Usa le % reali{storia.prova ? ' (prova)' : ''}</button>}
+        <button type="button" class="secondario piccolo" onClick={() => { setRighe(null); setSceltaMenu(null); setEsito(null); }}>Ripristina</button>
         <button type="button" class="secondario piccolo" onClick={() => void salvaBase()}>Salva come valori di base</button>
       </div>
+      {storia.eventi.length > 0 && (
+        <details class="andamento-quote">
+          <summary>📈 Come cambiano le % (evento per evento)</summary>
+          <p class="nota">Quota del fatturato venduta davvero in ogni evento{storia.prova ? ' (solo scontrini di prova finora)' : ''}; la linea tratteggiata è il valore di base. Un punto manca dove il prodotto non era in menu.</p>
+          {vendibili.filter((p) => inMenu.has(p.id) && (r[p.id]?.modo ?? '%') === '%').map((p) => {
+            const valori = quoteProdotto(storia.eventi, p.id);
+            const venduti = valori.filter((v): v is number => v !== null);
+            const ultimi = quoteProdotto(storia.eventi.slice(-ULTIMI_EVENTI), p.id).filter((v): v is number => v !== null);
+            return (
+              <div key={p.id} class="quota-prodotto">
+                <h3>{p.nome}</h3>
+                {venduti.length ? <>
+                  <Grafico titolo={`Quota di ${p.nome} evento per evento`} etichette={storia.eventi.map((e, n) => `${e.dal.slice(8, 10)}/${e.dal.slice(5, 7)}${storia.eventi.findIndex((x) => x.dal === e.dal) !== n ? ` (${n + 1})` : ''}`)}
+                    serie={[{ nome: p.nome, colore: 'var(--glaucous)', valori }]} formato={perc}
+                    {...(baseEffettive[p.id] ? { soglia: { valore: baseEffettive[p.id]!, nome: `base ${perc(baseEffettive[p.id]!)}` } } : {})} />
+                  <p class="nota">{baseEffettive[p.id] ? `Base ${perc(baseEffettive[p.id]!)}` : 'Nessun valore di base'}{stima?.[p.id] !== undefined ? ` · ultimi ${ultimi.length} eventi in cui c'era: ${perc(stima[p.id]!)}` : ''} · ultimo evento: {valori[valori.length - 1] === null ? 'non in menu' : perc(valori[valori.length - 1]!)}.</p>
+                </> : <p class="nota">Mai venduto finora.</p>}
+              </div>
+            );
+          })}
+        </details>
+      )}
       {numeri.errore && <p class="errore" role="alert">{numeri.errore}</p>}
 
       <h2>Pezzi previsti</h2>

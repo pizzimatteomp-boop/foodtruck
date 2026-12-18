@@ -611,6 +611,8 @@ describe('magazzino: confezioni di conta e inventari', () => {
     await assertFails(getDoc(doc(db('marco'), 'impostazioni', 'previsione')));
     await assertFails(setDoc(doc(db('matteo'), 'impostazioni', 'previsione'), { voci: {}, scorta: 150 }));
     await assertSucceeds(setDoc(doc(db('matteo'), 'previsioni', 'e1'), { fatturato: 3000, scorta: 15, voci: {} }));
+    await assertSucceeds(setDoc(doc(db('matteo'), 'previsioni', 'e1'), { fatturato: 3000, scorta: 15, voci: {}, menu: ['k', 'p'] }));
+    await assertFails(setDoc(doc(db('matteo'), 'previsioni', 'e1'), { fatturato: 3000, scorta: 15, voci: {}, menu: 'k' }));
     await assertFails(getDoc(doc(db('marco'), 'previsioni', 'e1')));
     await assertFails(setDoc(doc(db('marco'), 'previsioni', 'e1'), { fatturato: 1, scorta: 15, voci: {} }));
     const carico = { evento: 'Sagra', dal: '2026-11-20', al: '2026-11-22', righe: [{ chiave: 'ingrediente-i1', nome: 'Pane' }], caricate: [], preparato: serverTimestamp() };

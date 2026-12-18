@@ -9,7 +9,8 @@ import type { Evento } from './eventi';
 import { eventiDiInsieme, idInsieme, type Previsione, type RigaCarico } from './carico';
 
 export interface BasePrevisione { voci: Previsione; scorta: number }
-export interface PrevisioneEvento { fatturato: number; scorta: number; voci: Previsione }
+/** `menu`: prodotti in menu all'evento (dal 18/12/2026; le previsioni di prima non l'hanno). */
+export interface PrevisioneEvento { fatturato: number; scorta: number; voci: Previsione; menu?: string[] }
 export interface Carico { id: string; evento: string; dal: string; al: string; righe: RigaCarico[]; caricate: string[]; inFiera?: string[]; preparato?: { toDate?: () => Date } }
 
 function useDoc<T>(db: Firestore, percorso: string, segmenti: string[]): T | null | undefined {
@@ -31,7 +32,7 @@ export async function salvaBasePrevisione(db: Firestore, b: BasePrevisione): Pro
 
 export const usePrevisione = (db: Firestore, evento: string) => useDoc<PrevisioneEvento>(db, 'previsioni', [evento]);
 export async function salvaPrevisione(db: Firestore, evento: string, p: PrevisioneEvento): Promise<void> {
-  await setDoc(doc(db, 'previsioni', evento), { fatturato: p.fatturato, scorta: p.scorta, voci: { ...p.voci } });
+  await setDoc(doc(db, 'previsioni', evento), { fatturato: p.fatturato, scorta: p.scorta, voci: { ...p.voci }, ...(p.menu ? { menu: [...p.menu] } : {}) });
 }
 
 /** Riga da salvare: copia semplice, con gli ingredienti (per «Lo faccio in fiera») solo se ci sono. */
