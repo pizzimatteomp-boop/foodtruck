@@ -468,22 +468,25 @@ input.corto { width: 80px; }
   .cassa-foglio { border-radius: 16px 0 0 0; }
 }
 
-/* Tablet e schermi larghi: a sinistra scontrino, tastierino piccolo e pagamenti; a destra i prodotti grandi. */
+/* Tablet (dal 18/12/2026, chiesto da Matteo): come il telefono, tastierino nascosto («⌨ Importo» / «◀ Prodotti»)
+   e righe dello scontrino grandi, per controllarle bene prima di emettere.
+   In orizzontale: a sinistra righe, totale e pagamenti; a destra prodotti o tastierino, a tutta altezza.
+   In verticale: come il telefono, righe in alto, caratteri più grandi. */
 @media (min-width: 700px) {
-  .solo-telefono { display: none; }
-  .cassa-corpo { grid-template-columns: minmax(300px, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr) auto auto; grid-template-areas: 'scontrino prodotti' 'tastierino prodotti' 'pagamenti prodotti'; gap: 8px 14px; }
-  .cassa-corpo[data-vista] .pagina-tastierino, .cassa-corpo[data-vista] .pagina-prodotti { display: flex; }
-  .pagina-tastierino { grid-area: tastierino; }
-  .pagina-prodotti { grid-area: prodotti; }
-  .pagina-tastierino .cassa-descrizione { grid-template-columns: minmax(0, 1fr) auto; }
-  .pagina-tastierino .tastierino { flex: none; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: 44px; }
-  .tastierino .preferito, .tastierino > span { display: none; }
-  .tastierino button { font-size: 1.25rem; }
-  .tastierino .aggiungi { grid-column: auto; font-size: 1rem; }
+  .cassa-righe li { padding: 10px 12px; font-size: 1.3rem; }
+  .cassa-righe .nome .qta { font-size: 1rem; }
+  .cassa-righe .tot { font-size: 1.35rem; }
+  .cassa-righe .meno { min-height: 48px; font-size: 1.4rem; }
+  .cassa-totale { font-size: 1.5rem; }
   .cassa-filtri input { width: 10em; }
   .griglia-prodotti { grid-template-columns: repeat(auto-fill, minmax(130px, 1fr)); gap: 8px; }
   .griglia-prodotti button { min-height: 96px; font-size: 1.1rem; }
   .griglia-prodotti small { font-size: 0.95rem; }
+  .pagina-tastierino .tastierino button { font-size: 1.8rem; }
+  .pagina-tastierino .tastierino .preferito { font-size: 1rem; }
+}
+@media (min-width: 700px) and (orientation: landscape) {
+  .cassa-corpo { grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr); grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: 'scontrino pagina' 'pagamenti pagina'; gap: 8px 14px; }
 }
 /* Mentre si vende sullo schermo largo il menu laterale non serve (il logo in alto riporta alla Home). */
 @media (min-width: 900px) {

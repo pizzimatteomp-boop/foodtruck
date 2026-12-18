@@ -60,7 +60,7 @@ async function apri(page: Page, titolo: string): Promise<void> {
   await page.locator('.pannello-pagine').getByRole('link', { name: new RegExp(titolo) }).click();
 }
 
-/** Sul telefono si passa tra prodotti e tastierino con «⌨» e «◀ Prodotti»; sul tablet stanno insieme. */
+/** Si passa tra prodotti e tastierino con «⌨» e «◀ Prodotti» (telefono e, dal 18/12/2026, anche tablet). */
 async function vaiPagina(cassa: Locator, nome: 'Prodotti' | 'Tastierino'): Promise<void> {
   const tasto = nome === 'Tastierino' ? cassa.getByRole('button', { name: /^⌨/ }) : cassa.getByRole('button', { name: '◀ Prodotti' });
   if (await tasto.isVisible()) await tasto.click();
@@ -1026,7 +1026,7 @@ test('nessuna pagina è più larga di un telefono (360 px)', async ({ browser })
   }
 });
 
-test('cassa sul tablet: una sola schermata, prodotti grandi a destra, tastierino piccolo a sinistra', async ({ browser }) => {
+test('cassa sul tablet: come il telefono, righe grandi, tastierino a richiesta; in orizzontale prodotti a destra', async ({ browser }) => {
   test.setTimeout(90_000);
   for (const [nome, w, h] of [['orizzontale', 1280, 800], ['verticale', 800, 1280]] as const) {
     const page = await (await browser.newContext({ viewport: { width: w, height: h } })).newPage();
@@ -1042,17 +1042,26 @@ test('cassa sul tablet: una sola schermata, prodotti grandi a destra, tastierino
     const cassa = page.getByRole('region', { name: 'Cassa', exact: true });
     const prodotti = cassa.getByRole('group', { name: 'Prodotti' });
     const tastierino = cassa.getByRole('group', { name: 'Tastierino' });
+    const righe = cassa.getByRole('list', { name: 'Righe dello scontrino' });
+    // tastierino nascosto finché non serve
     await expect(prodotti).toBeVisible();
-    await expect(tastierino).toBeVisible();
-    await expect(cassa.getByRole('tablist', { name: 'Pagine' })).toBeHidden();
-    // prodotti a destra dello scontrino e più larghi del tastierino
+    await expect(tastierino).toBeHidden();
+    const r = (await righe.boundingBox())!;
     const p = (await prodotti.boundingBox())!;
-    const t = (await tastierino.boundingBox())!;
-    const tot = (await cassa.getByLabel('Totale').boundingBox())!;
-    expect(p.x).toBeGreaterThan(tot.x + tot.width - 1);
-    expect(p.width).toBeGreaterThan(t.width);
+    if (nome === 'orizzontale') {
+      expect(p.x).toBeGreaterThan(r.x + r.width - 1); // prodotti a destra
+      expect(r.height).toBeGreaterThan(h * 0.4); // righe alte quasi tutta la colonna
+    } else {
+      expect(p.y).toBeGreaterThan(r.y + r.height - 1); // righe in alto, prodotti sotto
+    }
     await prodotti.getByRole('button', { name: /^Pane e olio/ }).click();
-    await expect(cassa.getByRole('list', { name: 'Righe dello scontrino' })).toContainText('Pane e olio');
+    await expect(righe).toContainText('Pane e olio');
+    // «⌨ Importo» apre il tastierino al posto dei prodotti; «◀ Prodotti» torna indietro
+    await cassa.getByRole('button', { name: /^⌨/ }).click();
+    await expect(tastierino).toBeVisible();
+    await expect(prodotti).toBeHidden();
+    await cassa.getByRole('button', { name: '◀ Prodotti' }).click();
+    await expect(prodotti).toBeVisible();
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(w);
     await page.screenshot({ path: `test-results/cassa-tablet-${nome}.png` });
     await page.context().close();

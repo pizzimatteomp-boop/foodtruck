@@ -629,7 +629,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
 
         <div class="cassa-pagina pagina-prodotti" role="group" aria-label="Prodotti">
           <div class="cassa-filtri">
-            <button type="button" class="solo-telefono verso" onClick={() => vaiA(0)}>⌨ {t.quantita ? `${t.quantita} ×` : 'Importo'}</button>
+            <button type="button" class="verso" onClick={() => vaiA(0)}>⌨ {t.quantita ? `${t.quantita} ×` : 'Importo'}</button>
             <input aria-label="Cerca prodotto" placeholder="🔍" value={cerca} onInput={(e) => setCerca(e.currentTarget.value)} />
             <div class="schede" role="tablist">
               <button type="button" role="tab" aria-selected={!gruppo} onClick={() => setGruppo('')}>Tutte</button>
@@ -647,7 +647,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
 
         <div class="cassa-pagina pagina-tastierino" role="group" aria-label="Tastierino">
           <div class="cassa-descrizione">
-            <button type="button" class="solo-telefono verso" onClick={() => vaiA(1)}>◀ Prodotti</button>
+            <button type="button" class="verso" onClick={() => vaiA(1)}>◀ Prodotti</button>
             <input aria-label="Descrizione" placeholder="Descrizione" maxLength={60} value={descrizione} onInput={(e) => setDescrizione(e.currentTarget.value)} />
             <select aria-label="IVA" value={iva} onChange={(e) => setIva(e.currentTarget.value as Aliquota)}>
               {IVA.map((a) => <option key={a} value={a}>IVA {a}%</option>)}
