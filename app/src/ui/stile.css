@@ -562,3 +562,11 @@ input.corto { width: 80px; }
 .previsione .valore .effettiva { min-width: 4.5em; text-align: right; align-self: center; }
 .fuori-menu ul { margin-top: 6px; }
 .andamento-quote .quota-prodotto h3 { margin: 12px 0 0; }
+
+/* Spese senza fattura */
+.scelte-spesa { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr)); gap: 6px; }
+.scelte-spesa button { min-width: 0; text-align: left; }
+.nuova fieldset.campo { border: 0; padding: 0; margin: 0; min-width: 0; }
+.tabella td.azioni { white-space: nowrap; }
+.riquadro-foglio { margin: 16px 0; padding: 12px; border-radius: 10px; background: color-mix(in srgb, var(--menta) 30%, var(--scheda)); }
+.riquadro-foglio h2 { margin-top: 0; }

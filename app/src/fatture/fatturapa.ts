@@ -29,6 +29,8 @@ export interface Fattura {
   /** aaaa-mm-gg */
   data: string;
   totale: number;
+  /** Somma dei riepiloghi IVA (DatiRiepilogo): imponibile e imposta; null se la fattura non li ha. */
+  riepilogoIva: { imponibile: number; imposta: number } | null;
   righe: RigaFattura[];
 }
 
@@ -80,8 +82,15 @@ export function leggiFatturaPA(xml: string): Fattura[] {
         aliquotaIva: num(testoDi(l, 'AliquotaIVA')),
       };
     });
+    const riepiloghi = figli(figlio(corpo, 'DatiBeniServizi'), 'DatiRiepilogo');
+    const cent = (v: number) => Math.round(v * 100);
+    const riepilogoIva = riepiloghi.length ? {
+      imponibile: riepiloghi.reduce((t, r) => t + cent(num(testoDi(r, 'ImponibileImporto'))), 0) / 100,
+      imposta: riepiloghi.reduce((t, r) => t + cent(num(testoDi(r, 'Imposta'))), 0) / 100,
+    } : null;
     return {
       fornitore,
+      riepilogoIva,
       tipo: testoDi(doc, 'TipoDocumento') || 'TD01',
       numero: testoDi(doc, 'Numero'),
       data,

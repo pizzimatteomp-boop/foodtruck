@@ -25,6 +25,8 @@ import { eliminaProdotto, impostaInMenu, salvaProdotto } from '../../src/prodott
 import { pubblicaMenu } from '../../src/menu/menu.db';
 import { salvaFotografia, salvaSogliaRincaro } from '../../src/storico/storico.db';
 import { preparaAcquistoManuale } from '../../src/fatture/manuale';
+import { eliminaSpesa, modificaSpesa, salvaSpesa } from '../../src/spese/spese.db';
+import { salvaCollegamento } from '../../src/spese/foglio.db';
 
 let env: RulesTestEnvironment;
 
@@ -707,5 +709,59 @@ describe('passaggio alla definitiva: il file della prova si scrive con le regole
     expect((await getDoc(doc(db('matteo'), 'storico', '2026-10'))).data()!.creatoDa).toBe('matteo');
     expect((await getDoc(doc(db('matteo'), 'eventi', 'natale'))).data()!.nome).toBe('Natale');
     await assertFails(scriviPassaggio(db('anna'), scritture(file, 'anna', new Set(), data).scritture));
+  });
+});
+
+describe('spese senza fattura (modulo spese.db.ts)', () => {
+  const dati = { giorno: '2026-12-18', importo: 45.3, aliquota: 22, categoria: 'logistica', voce: 'Carburante', descrizione: 'Gasolio', pagamento: 'contanti' } as const;
+
+  it('il titolare registra, corregge (togliendo i campi facoltativi) ed elimina; la firma resta', async () => {
+    const id = await salvaSpesa(db('matteo'), 'matteo', { ...dati, persona: 'Jack', evento: 'ev1' });
+    await assertSucceeds(modificaSpesa(db('matteo'), id, { ...dati, importo: 50, categoria: 'packaging', descrizione: 'Vaschette' }));
+    const letta = (await getDoc(doc(db('matteo'), 'spese', id))).data()!;
+    expect(letta).toMatchObject({ importo: 50, categoria: 'packaging', creatoDa: 'matteo' });
+    expect(letta).not.toHaveProperty('persona');
+    expect(letta).not.toHaveProperty('evento');
+    await assertFails(updateDoc(doc(db('matteo'), 'spese', id), { creatoDa: 'anna' }));
+    await assertSucceeds(eliminaSpesa(db('matteo'), id));
+  });
+
+  it('cassa, magazziniere e team non registrano né leggono', async () => {
+    for (const chi of ['anna', 'marco', 'luca'] as const) {
+      await assertFails(salvaSpesa(db(chi), chi, dati));
+      await assertFails(getDocs(collection(db(chi), 'spese')));
+    }
+  });
+
+  it('dati sbagliati o firma altrui: rifiutato', async () => {
+    const prova = (extra: Record<string, unknown>) => addDoc(collection(db('matteo'), 'spese'), { ...dati, ...firma('matteo'), ...extra });
+    await assertSucceeds(prova({}));
+    await assertFails(prova({ importo: 0 }));
+    await assertFails(prova({ importo: '45' }));
+    await assertFails(prova({ importo: 200000 }));
+    await assertFails(prova({ categoria: 'vacanze' }));
+    await assertFails(prova({ pagamento: 'assegno' }));
+    await assertFails(prova({ descrizione: '' }));
+    await assertFails(prova({ giorno: '18/12/2026' }));
+    await assertFails(prova({ iva: 22 }));
+    await assertFails(prova({ aliquota: 21 }));
+    await assertFails(prova({ aliquota: '22' }));
+    await assertFails(prova({ creatoDa: 'anna' }));
+  });
+
+  it('collegamento al foglio del piano: solo il titolare, indirizzo di Apps Script e chiave', async () => {
+    const url = 'https://script.google.com/macros/s/AKfycb_x-1/exec';
+    await assertSucceeds(salvaCollegamento(db('matteo'), url, 'tre parole a caso'));
+    await assertSucceeds(getDoc(doc(db('matteo'), 'impostazioni', 'foglio')));
+    await assertFails(getDoc(doc(db('anna'), 'impostazioni', 'foglio')));
+    await assertFails(setDoc(doc(db('anna'), 'impostazioni', 'foglio'), { url, chiave: 'tre parole a caso' }));
+    await assertFails(setDoc(doc(db('matteo'), 'impostazioni', 'foglio'), { url: 'https://evil.example/exec', chiave: 'tre parole a caso' }));
+    await assertFails(setDoc(doc(db('matteo'), 'impostazioni', 'foglio'), { url, chiave: 'corta' }));
+  });
+
+  it('fatture con riepilogo IVA: imponibile e imposta numeri', async () => {
+    const f = { fornitore: 'X', partitaIva: '1', tipo: 'TD01', numero: '9', data: '2027-01-02', totale: 12.2, righe: 1, file: 'x.xml' };
+    await assertSucceeds(setDoc(doc(db('matteo'), 'fatture', 'f-iva'), { ...f, imponibile: 10, imposta: 2.2 }));
+    await assertFails(setDoc(doc(db('matteo'), 'fatture', 'f-iva2'), { ...f, imponibile: '10' }));
   });
 });

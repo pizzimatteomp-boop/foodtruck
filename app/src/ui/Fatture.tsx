@@ -1,4 +1,5 @@
 /** Pagina «Fatture» (solo titolare): caricamento, righe nuove da controllare, acquisti a mano, elenco. */
+import { FoglioAutomatico } from './FoglioPiano';
 import { Capacitor } from '@capacitor/core';
 import type { Firestore } from 'firebase/firestore';
 import { useEffect, useMemo, useRef, useState } from 'preact/hooks';
@@ -289,6 +290,7 @@ export function Fatture({ db, uid }: { db: Firestore; uid: string }) {
   return (
     <section class="scheda" aria-label="Fatture">
       <h1>Fatture</h1>
+      <FoglioAutomatico db={db} />
       {Capacitor.isNativePlatform() && <DalCassetto esistenti={fat.dati} disabilitato={caricamento || stato === 'lettura'} onScaricate={(f, s) => void leggiByte(f, s)} />}
       <h2>Carica fatture</h2>
       <p class="nota">File scaricati dal cassetto fiscale: XML, firmati .p7m o uno ZIP con più fatture. Le fatture già caricate vengono riconosciute.</p>
