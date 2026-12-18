@@ -884,13 +884,13 @@ test('inventario: confezioni con + e −, sfuso, conta che resta nel telefono, r
   await piano.getByLabel('Modo di Wrap di prova').selectOption('pz');
   await piano.getByLabel('Previsione di Wrap di prova').fill('20');
   // le % fanno sempre 100: Pane e olio è l'unico a % → 100%; poi Burger con lo stesso peso → 50% e 50%
-  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 100%');
+  await expect(piano.getByLabel('Quota di Pane e olio', { exact: true })).toHaveText('= 100%');
   await piano.getByLabel('Previsione di Burger di prova').fill('50');
-  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 50%');
+  await expect(piano.getByLabel('Quota di Pane e olio', { exact: true })).toHaveText('= 50%');
   // il Burger non c'è a questo evento: si toglie dal menu e Pane e olio torna al 100%
   await piano.getByLabel('Burger di prova in menu').uncheck();
   await expect(prodottiPrev).not.toContainText('Burger di prova');
-  await expect(piano.getByLabel('Quota di Pane e olio')).toHaveText('= 100%');
+  await expect(piano.getByLabel('Quota di Pane e olio', { exact: true })).toHaveText('= 100%');
   await piano.getByText(/^Non in menu a questo evento · \d/).click();
   await expect(piano.getByRole('list', { name: 'Prodotti non in menu' })).toContainText('Burger di prova');
   // Pane e olio: 1000 € × 100% / 4 € = 250 × 1,15 = 287,5 → 288; Wrap 20 fissi
