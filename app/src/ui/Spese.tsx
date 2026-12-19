@@ -5,7 +5,7 @@ import { oggi } from '../dati/oggi';
 import { useRaccolta } from '../dati/useRaccolta.db';
 import { cronologici, type Evento } from '../eventi/eventi';
 import {
-  ALIQUOTE, aliquotaProposta, CATEGORIE, categoria, csvSpese, delPeriodo, ErroreSpesa, scorporo, giorniDelMese, moduloDa, moduloVuoto, nomeFileSpese, PAGAMENTI, preparaSpesa, riepilogo,
+  CATEGORIE, categoria, csvSpese, delPeriodo, ErroreSpesa, giorniDelMese, moduloDa, moduloVuoto, nomeFileSpese, PAGAMENTI, preparaSpesa, riepilogo,
   type Modulo, type Spesa,
 } from '../spese/spese';
 import { eliminaSpesa, modificaSpesa, salvaSpesa } from '../spese/spese.db';
@@ -92,23 +92,18 @@ export function Spese({ db, uid }: { db: Firestore; uid: string }) {
           <div class="scelte-spesa">
             {CATEGORIE.map((c) => (
               <button type="button" key={c.id} class={m.categoria === c.id ? 'primario' : 'secondario'} aria-pressed={m.categoria === c.id}
-                onClick={() => cambia({ categoria: c.id, voce: c.voci.length === 1 ? c.voci[0]! : '', aliquota: String(aliquotaProposta(c.voci.length === 1 ? c.voci[0]! : '')) })}>{c.icona} {c.nome}</button>
+                onClick={() => cambia({ categoria: c.id, voce: c.voci.length === 1 ? c.voci[0]! : '' })}>{c.icona} {c.nome}</button>
             ))}
           </div>
         </fieldset>
         {cat && cat.voci.length > 1 && (
           <label class="campo"><span>Voce del piano</span>
-            <select aria-label="Voce" value={m.voce} onChange={(x) => cambia({ voce: x.currentTarget.value, aliquota: String(aliquotaProposta(x.currentTarget.value)) })}>
+            <select aria-label="Voce" value={m.voce} onChange={(x) => cambia({ voce: x.currentTarget.value })}>
               {!m.voce && <option value="">Scegli la voce…</option>}
               {cat.voci.map((v) => <option key={v} value={v}>{v}</option>)}
             </select>
           </label>
         )}
-        <label class="campo"><span>IVA compresa nell'importo</span>
-          <select aria-label="IVA" value={m.aliquota} onChange={(x) => cambia({ aliquota: x.currentTarget.value })}>
-            {ALIQUOTE.map((a) => <option key={a} value={String(a)}>{a ? `${a}% (si toglie per il piano)` : 'Nessuna IVA'}</option>)}
-          </select>
-        </label>
         <label class="campo"><span>Descrizione</span>
           <input aria-label="Descrizione" maxLength={200} placeholder="es. Gasolio per Santa Sofia" value={m.descrizione} onInput={(x) => cambia({ descrizione: x.currentTarget.value })} />
         </label>
@@ -149,18 +144,17 @@ export function Spese({ db, uid }: { db: Firestore; uid: string }) {
         <div class="resoconto">
           <div class="riquadri" aria-label="Totale del mese">
             <div><small>Pagato {nomeMese(mese)}</small><strong>{euro(r.totale)}</strong></div>
-            <div><small>Netto IVA</small><strong>{euro(r.netto)}</strong></div>
             <div><small>Spese</small><strong>{r.numero}</strong></div>
           </div>
           {r.numero === 0 && <p class="nota">Nessuna spesa registrata in questo mese.</p>}
           {r.numero > 0 && <>
             <div class="comandi"><button type="button" class="secondario" onClick={() => void scarica()}>⬇ CSV (Excel)</button></div>
             <table class="tabella" aria-label="Per categoria">
-              <thead><tr><th>Categoria</th><th>Pagato</th><th>Netto IVA</th></tr></thead>
+              <thead><tr><th>Categoria</th><th>Pagato</th></tr></thead>
               <tbody>{r.perCategoria.map((c) => (
                 <tr key={c.categoria}>
                   <th scope="row">{c.icona} {c.nome}{c.voci.length > 1 && <><br /><small>{c.voci.map((v) => `${v.voce} ${euro(v.totale)}`).join(' · ')}</small></>}</th>
-                  <td>{euro(c.totale)}</td><td>{euro(c.netto)}</td>
+                  <td>{euro(c.totale)}</td>
                 </tr>
               ))}</tbody>
             </table>
@@ -169,7 +163,7 @@ export function Spese({ db, uid }: { db: Firestore; uid: string }) {
               <tbody>{delMese.map((s) => (
                 <tr key={s.id}>
                   <th scope="row">{s.descrizione}<br /><small>{giornoIt(s.giorno)} · {s.voce}
-                    {s.aliquota ? ` · IVA ${s.aliquota}% ${euro(scorporo(s).iva / 100)}` : ''}{s.persona ? ` · ${s.persona}` : ''}{s.evento ? ` · ${nomeEvento(s.evento)}` : ''}</small></th>
+                    {s.persona ? ` · ${s.persona}` : ''}{s.evento ? ` · ${nomeEvento(s.evento)}` : ''}</small></th>
                   <td>{euro(s.importo)}</td>
                   <td class="azioni">
                     <button type="button" class="secondario" aria-label={`Correggi ${s.descrizione}`} onClick={() => correggi(s)}>✏️</button>

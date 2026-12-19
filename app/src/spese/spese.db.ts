@@ -11,7 +11,8 @@ export async function salvaSpesa(db: Firestore, uid: string, s: DatiSpesa): Prom
 /** Corregge una spesa: i campi facoltativi lasciati vuoti si tolgono; la firma resta quella di chi l'ha registrata. */
 export async function modificaSpesa(db: Firestore, id: string, s: DatiSpesa): Promise<void> {
   await updateDoc(doc(db, 'spese', id), {
-    persona: deleteField(), evento: deleteField(),
+    // aliquota: le spese registrate il 18/12/2026 l'avevano; senza fattura l'IVA non si scorpora più.
+    persona: deleteField(), evento: deleteField(), aliquota: deleteField(),
     ...s,
   });
 }

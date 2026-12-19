@@ -713,15 +713,18 @@ describe('passaggio alla definitiva: il file della prova si scrive con le regole
 });
 
 describe('spese senza fattura (modulo spese.db.ts)', () => {
-  const dati = { giorno: '2026-12-18', importo: 45.3, aliquota: 22, categoria: 'logistica', voce: 'Carburante', descrizione: 'Gasolio', pagamento: 'contanti' } as const;
+  const dati = { giorno: '2026-12-18', importo: 45.3, categoria: 'logistica', voce: 'Carburante', descrizione: 'Gasolio', pagamento: 'contanti' } as const;
 
   it('il titolare registra, corregge (togliendo i campi facoltativi) ed elimina; la firma resta', async () => {
     const id = await salvaSpesa(db('matteo'), 'matteo', { ...dati, persona: 'Jack', evento: 'ev1' });
+    // spesa del 18/12/2026 con l'aliquota (non più usata): correggendola il campo si toglie
+    await env.withSecurityRulesDisabled((c) => updateDoc(doc(c.firestore(), 'spese', id), { aliquota: 22 }));
     await assertSucceeds(modificaSpesa(db('matteo'), id, { ...dati, importo: 50, categoria: 'packaging', descrizione: 'Vaschette' }));
     const letta = (await getDoc(doc(db('matteo'), 'spese', id))).data()!;
     expect(letta).toMatchObject({ importo: 50, categoria: 'packaging', creatoDa: 'matteo' });
     expect(letta).not.toHaveProperty('persona');
     expect(letta).not.toHaveProperty('evento');
+    expect(letta).not.toHaveProperty('aliquota');
     await assertFails(updateDoc(doc(db('matteo'), 'spese', id), { creatoDa: 'anna' }));
     await assertSucceeds(eliminaSpesa(db('matteo'), id));
   });
@@ -744,8 +747,7 @@ describe('spese senza fattura (modulo spese.db.ts)', () => {
     await assertFails(prova({ descrizione: '' }));
     await assertFails(prova({ giorno: '18/12/2026' }));
     await assertFails(prova({ iva: 22 }));
-    await assertFails(prova({ aliquota: 21 }));
-    await assertFails(prova({ aliquota: '22' }));
+    await assertFails(prova({ aliquota: 22 }));
     await assertFails(prova({ creatoDa: 'anna' }));
   });
 

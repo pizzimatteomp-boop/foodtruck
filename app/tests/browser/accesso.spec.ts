@@ -1062,7 +1062,7 @@ test('inventario: confezioni con + e −, sfuso, conta che resta nel telefono, r
   await expect(passaggio.getByRole('status')).toContainText('File scaricato');
 });
 
-test('spese senza fattura: registrazione con IVA da scorporare, riepilogo del mese, correzione, invio al foglio del piano', async ({ page }) => {
+test('spese senza fattura: registrazione (importo pagato per intero, IVA non scaricabile), riepilogo del mese, correzione, invio al foglio del piano', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('vegman-oggi', '2026-11-07'));
   const inviati: { chiave: string; anno: string; schede: Record<string, unknown[][]> }[] = [];
   await page.route('https://script.google.com/**', async (r) => {
@@ -1079,36 +1079,35 @@ test('spese senza fattura: registrazione con IVA da scorporare, riepilogo del me
   await nuova.getByRole('button', { name: 'Registra la spesa' }).click();
   await expect(nuova.getByRole('alert')).toHaveText('Scegli la categoria.');
 
-  // Gasolio anticipato da Jack: voce del piano, IVA proposta 22%
+  // Gasolio anticipato da Jack: voce del piano; nessuna IVA da scegliere
   await nuova.getByRole('button', { name: /Logistica eventi/ }).click();
   await nuova.getByLabel('Voce', { exact: true }).selectOption('Carburante');
-  await expect(nuova.getByLabel('IVA')).toHaveValue('22');
+  await expect(nuova.getByLabel('IVA')).toHaveCount(0);
   await nuova.getByLabel('Descrizione').fill('Gasolio Santa Sofia');
   await nuova.getByLabel('Pagata con').selectOption('anticipata');
   await nuova.getByLabel('Persona').fill('Jack');
   await nuova.getByRole('button', { name: 'Registra la spesa' }).click();
   await expect(nuova.getByRole('status')).toHaveText('Registrata: Gasolio Santa Sofia, 61,00 €.');
 
-  // Compenso: una sola voce, IVA 0
+  // Compenso: una sola voce
   await nuova.getByLabel('Importo').fill('300');
   await nuova.getByRole('button', { name: /Personale/ }).click();
   await expect(nuova.getByLabel('Voce', { exact: true })).toHaveCount(0);
-  await expect(nuova.getByLabel('IVA')).toHaveValue('0');
   await nuova.getByLabel('Descrizione').fill('Elena, festa');
   await nuova.getByRole('button', { name: 'Registra la spesa' }).click();
 
   const totali = spese.getByLabel('Totale del mese');
   await expect(totali).toContainText('361,00 €');
-  await expect(totali).toContainText('350,00 €');
+  await expect(totali).not.toContainText('Netto');
   await expect(spese.getByRole('table', { name: 'Per categoria' })).toContainText('Logistica eventi');
 
-  // Correzione: 61 → 73,20 (netto 60,00)
+  // Correzione: 61 → 73,20
   await spese.getByRole('button', { name: 'Correggi Gasolio Santa Sofia' }).click();
   const corr = spese.getByRole('form', { name: 'Correggi la spesa' });
   await expect(corr.getByLabel('Persona')).toHaveValue('Jack');
   await corr.getByLabel('Importo').fill('73,20');
   await corr.getByRole('button', { name: 'Salva la correzione' }).click();
-  await expect(totali).toContainText('360,00 €');
+  await expect(totali).toContainText('373,20 €');
 
   // Collegamento al foglio: indirizzo sbagliato rifiutato, poi quello giusto; invio a mano e automatico
   const foglio = spese.getByLabel('Piano finanziario (Google)');
@@ -1124,7 +1123,7 @@ test('spese senza fattura: registrazione con IVA da scorporare, riepilogo del me
   expect(ultimo.chiave).toBe('chiave-di-prova-123');
   expect(ultimo.anno).toBe('2026');
   const carburante = ultimo.schede['Spese extra fattura']!.find((r) => r[1] === 'Carburante')!;
-  expect(carburante.slice(0, 11)).toEqual(['2026-11-07', 'Carburante', 'Logistica eventi', 'Gasolio Santa Sofia', 'Jack', 73.2, 22, 13.2, 60, 'Anticipata da qualcuno del team', '']);
+  expect(carburante.slice(0, 11)).toEqual(['2026-11-07', 'Carburante', 'Logistica eventi', 'Gasolio Santa Sofia', 'Jack', 73.2, '', 0, 73.2, 'Anticipata da qualcuno del team', '']);
 
   // Eliminazione (con conferma)
   page.once('dialog', (d) => void d.accept());

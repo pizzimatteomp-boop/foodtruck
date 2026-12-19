@@ -1,12 +1,13 @@
 /**
  * Righe per il Google Sheet «PIANO FINANZIARIO 2027»: l'app riscrive le schede «Spese fatturate» e «Spese extra fattura»
- * (colonne A–M) e il piano somma il netto (I) per voce (B) e mese (A). La scheda compilata a mano da Matteo non si tocca.
+ * (colonne A–M) e il piano somma l'importo netto (I) per voce (B) e mese (A).
+ * Senza fattura l'IVA non si scarica: nelle «Spese extra fattura» la colonna I è l'importo pagato per intero. La scheda compilata a mano da Matteo non si tocca.
  * L'invio passa da un Apps Script legato al foglio (`app/scripts/foglio-spese.gs`).
  */
 import type { Acquisto } from '../foodcost/modello';
 import { eNotaDiCredito } from '../fatture/fatturapa';
 import type { DocFattura } from '../fatture/piano';
-import { categoria, PAGAMENTI, scorporo, type Spesa } from './spese';
+import { categoria, PAGAMENTI, type Spesa } from './spese';
 
 export const INTESTAZIONE = ['Data', 'Voce del piano', 'Categoria', 'Descrizione', 'Fornitore/Persona', 'Importo lordo', 'Aliquota', 'IVA', 'Importo netto', 'Pagamento', 'Evento', 'Fonte', 'ID'] as const;
 /** Una riga: data aaaa-mm-gg (l'Apps Script la scrive come data vera), importi in euro come numeri, aliquota in % o vuota. */
@@ -22,9 +23,8 @@ const nelPeriodo = (giorno: string, anno: string) => giorno.startsWith(`${anno}-
 /** Spese registrate nella pagina «Spese» e acquisti a mano del food cost (contadino, mercato): senza fattura. */
 export function righeExtra(spese: readonly Spesa[], acquisti: readonly Acquisto[], anno: string, nomeEvento: (id: string) => string): Riga[] {
   const daSpese = spese.filter((s) => nelPeriodo(s.giorno, anno)).map((s): Riga => {
-    const { netto, iva } = scorporo(s);
     return [
-      s.giorno, s.voce, categoria(s.categoria)?.nome ?? s.categoria, s.descrizione, s.persona ?? '', s.importo, s.aliquota, euro(iva), euro(netto),
+      s.giorno, s.voce, categoria(s.categoria)?.nome ?? s.categoria, s.descrizione, s.persona ?? '', s.importo, '', 0, s.importo,
       PAGAMENTI.find((p) => p.id === s.pagamento)?.nome ?? s.pagamento, s.evento ? nomeEvento(s.evento) : '', 'Spese senza fattura (app)', s.id,
     ];
   });

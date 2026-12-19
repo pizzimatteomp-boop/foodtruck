@@ -20,7 +20,7 @@ Piano: «Super app VegMan · Piano fase 0» (Claude Docs).
 - `*.db.ts` — il codice che legge e scrive nel database, provato sull'emulatore (`tests/regole`); il resto è logica pura coperta dai test veloci.
 - `src/dati/useRaccolta.db.ts` — lettura delle raccolte del database, sempre aggiornata e disponibile anche senza rete.
 - `src/importazione/` — import una tantum dal backup di VegMan Planner (lettura, avvisi, salvataggio senza doppioni).
-- `src/spese/` — spese senza fattura (categorie = voci del piano finanziario, IVA da scorporare, riepilogo, CSV) e righe per il Google Sheet del piano (`foglio.ts`); lo script da incollare nel foglio è `scripts/foglio-spese.gs`.
+- `src/spese/` — spese senza fattura (categorie = voci del piano finanziario, importo pagato per intero: senza fattura l'IVA non si scarica, riepilogo, CSV) e righe per il Google Sheet del piano (`foglio.ts`); lo script da incollare nel foglio è `scripts/foglio-spese.gs`.
 - `src/persone/` — abilitare persone, cambiare ruolo, disattivare (controlli e accesso al database).
 - `firebase.json` — pubblicazione (Firebase Hosting, cache: pagina sempre aggiornata, file dell'app in cache per un anno) ed emulatore.
 - `firestore.rules` — regole di accesso al database per ruolo; provate in `tests/regole/` sull'emulatore Firestore.

@@ -5,9 +5,9 @@ import { controllaIndirizzo, ErroreFoglio, impronta, INTESTAZIONE, leggiRisposta
 import type { Spesa } from './spese';
 
 const spese: Spesa[] = [
-  { id: 's2', giorno: '2027-03-02', importo: 61, aliquota: 22, categoria: 'logistica', voce: 'Carburante', descrizione: 'Gasolio', pagamento: 'anticipata', persona: 'Jack', evento: 'ev1' },
-  { id: 's1', giorno: '2027-03-01', importo: 300, aliquota: 0, categoria: 'personale', voce: 'Personale (compensi team)', descrizione: 'Ele', pagamento: 'contanti' },
-  { id: 's0', giorno: '2026-12-31', importo: 10, aliquota: 0, categoria: 'altro', voce: 'Imprevisti', descrizione: 'anno prima', pagamento: 'contanti' },
+  { id: 's2', giorno: '2027-03-02', importo: 61, categoria: 'logistica', voce: 'Carburante', descrizione: 'Gasolio', pagamento: 'anticipata', persona: 'Jack', evento: 'ev1' },
+  { id: 's1', giorno: '2027-03-01', importo: 300, categoria: 'personale', voce: 'Personale (compensi team)', descrizione: 'Ele', pagamento: 'contanti' },
+  { id: 's0', giorno: '2026-12-31', importo: 10, categoria: 'altro', voce: 'Imprevisti', descrizione: 'anno prima', pagamento: 'contanti' },
 ];
 const acq = (x: Partial<Acquisto>): Acquisto => ({
   id: 'a', data: '2027-03-01', fornitore: 'Contadino Rossi', descrizione: 'Cavoli', articolo: 'man-1', quantita: 3, unita: 'kg', prezzoUnitario: 1.1,
@@ -18,12 +18,12 @@ const fat = (x: Partial<DocFattura & { id: string }>): DocFattura & { id: string
 });
 
 describe('scheda «Spese extra fattura»', () => {
-  it('spese dell\'anno e acquisti a mano, in ordine di data, colonne A–M', () => {
+  it('spese dell\'anno e acquisti a mano, in ordine di data, colonne A–M; senza fattura netto = pagato (IVA non scaricabile)', () => {
     const r = righeExtra(spese, [acq({ id: 'a1' }), acq({ id: 'a2', origine: 'fattura' }), acq({ id: 'a3', data: '2026-05-01' })], '2027', () => 'Santa Sofia');
     expect(r.every((x) => x.length === INTESTAZIONE.length)).toBe(true);
     expect(r.map((x) => x[12])).toEqual(['a1', 's1', 's2']);
     expect(r[0]).toEqual(['2027-03-01', 'Materia prima', 'Materia prima', 'Cavoli', 'Contadino Rossi', 3.3, '', 0, 3.3, '', '', 'Acquisti a mano (food cost)', 'a1']);
-    expect(r[2]).toEqual(['2027-03-02', 'Carburante', 'Logistica eventi', 'Gasolio', 'Jack', 61, 22, 11, 50, 'Anticipata da qualcuno del team', 'Santa Sofia', 'Spese senza fattura (app)', 's2']);
+    expect(r[2]).toEqual(['2027-03-02', 'Carburante', 'Logistica eventi', 'Gasolio', 'Jack', 61, '', 0, 61, 'Anticipata da qualcuno del team', 'Santa Sofia', 'Spese senza fattura (app)', 's2']);
   });
 });
 

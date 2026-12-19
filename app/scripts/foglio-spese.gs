@@ -4,6 +4,8 @@
  * L'app manda le spese di un anno e questo script riscrive, solo per quell'anno, le schede
  * «Spese fatturate» e «Spese extra fattura» (colonne A–M). Le altre schede, compresa quella
  * compilata a mano, non vengono toccate.
+ * Il piano somma la colonna I (Importo netto): nelle fatturate è senza IVA; nelle «Spese extra fattura»
+ * è l'importo pagato per intero, perché senza fattura l'IVA non si scarica (Aliquota vuota, IVA 0).
  *
  * Come si installa (una volta, dal computer):
  *  1. Apri il foglio «PIANO FINANZIARIO 2027» → Estensioni → Apps Script.
