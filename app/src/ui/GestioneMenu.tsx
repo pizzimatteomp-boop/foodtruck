@@ -48,13 +48,14 @@ function Stampa({ voci }: { voci: VoceMenu[] }) {
       </div>
       <section class="foglio">
         <div class="foglio-testa"><LogoV /><div><strong>VEGMAN</strong><span>Allergeni · Allergens</span></div></div>
-        <table class="tabella matrice stampabile" aria-label="Cartello allergeni">
+        <div class="cartello-scorre"><table class="tabella matrice stampabile" aria-label="Cartello allergeni">
+          <colgroup><col class="prodotto" />{ALLERGENI.map((a) => <col key={a.id} />)}</colgroup>
           <thead><tr><th>Prodotto / Product</th>{ALLERGENI.map((a) => <th key={a.id}><span>{a.breve.it}<br />{a.breve.en}</span></th>)}</tr></thead>
           <tbody>{voci.map((v) => (
-            <tr key={v.id}><th scope="row">{v.nome.it}{v.nome.en !== v.nome.it && <small> / {v.nome.en}</small>}</th>
+            <tr key={v.id}><th scope="row">{v.nome.it}{v.nome.en !== v.nome.it && <small>{v.nome.en}</small>}</th>
               {ALLERGENI.map((a) => <td key={a.id} aria-label={a.it}>{v.allergeni.includes(a.id) ? '●' : v.tracce.includes(a.id) ? '○' : ''}</td>)}</tr>
           ))}</tbody>
-        </table>
+        </table></div>
         <p class="legenda">● contiene / contains · ○ può contenere tracce / may contain traces</p>
         <div class="foglio-qr"><Qr dimensione="4.2cm" />
           <p><strong>Ingredienti e allergeni di ogni prodotto</strong><br />Ingredients and allergens of every product<br /><small>{indirizzoMenu()}</small></p>

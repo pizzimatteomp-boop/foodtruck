@@ -682,7 +682,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
 
       {pannello && (
         <div class="cassa-foglio" role="group" aria-label="Senza incasso">
-          <div class="foglio-testa"><strong>🎁 Senza incasso · {pezzi(righe)} pz</strong>
+          <div class="cassa-foglio-testa"><strong>🎁 Senza incasso · {pezzi(righe)} pz</strong>
             <button type="button" class="secondario piccolo" onClick={() => setPannello(false)}>Annulla</button></div>
           <div class="scelte">
             {TIPI_MOVIMENTO.map((x) => <label key={x.tipo} class="spunta"><input type="radio" name="senza" checked={senza === x.tipo} onChange={() => setSenza(x.tipo)} /> {x.nome}</label>)}
@@ -696,7 +696,7 @@ function Vendita({ db, uid, titolare, ambiente, evento, onCambia, onChiusa }: { 
 
       {menu && (
         <div class="cassa-menu" role="dialog" aria-label="Menu della cassa">
-          <div class="foglio-testa"><strong>☰ Cassa</strong>
+          <div class="cassa-foglio-testa"><strong>☰ Cassa</strong>
             <button type="button" class="primario piccolo" aria-label="Torna alla cassa" onClick={() => { setMenu(false); setChiusura(false); }}>✕ Torna alla cassa</button></div>
           <p class="nota">{infoEvento}{leggiNomeCassa()} · fondo {euro((leggiApertura()?.fondo ?? 0) / 100)}</p>
           {esito}

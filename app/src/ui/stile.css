@@ -273,9 +273,22 @@ input.corto { width: 80px; }
 .foglio-testa svg { width: 40px; height: 62px; }
 .foglio-testa strong { display: block; font: 2rem/1 'Luckiest Guy', sans-serif; letter-spacing: 0.04em; color: #000; }
 .foglio-testa span { font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em; }
-.stampabile th, .stampabile td { border: 1px solid #999; color: #000; }
-.stampabile td { color: #B7426F; font-size: 1.1rem; }
-.stampabile thead th span { font-size: 0.7rem; }
+/* Cartello allergeni: tabella a tutta larghezza, colonne uguali, simboli centrati. */
+.matrice.stampabile { table-layout: fixed; width: 100%; font-size: 0.9rem; }
+.matrice.stampabile col.prodotto { width: 26%; }
+.matrice.stampabile th, .matrice.stampabile td { border: 1px solid #999; color: #000; padding: 6px 2px; text-align: center; vertical-align: middle; white-space: normal; }
+.matrice.stampabile thead th { vertical-align: bottom; height: 120px; padding: 6px 0; }
+.matrice.stampabile thead th:first-child { text-align: left; padding: 6px 8px; font-size: 0.85rem; }
+.matrice.stampabile thead th span { display: inline-block; font-size: 0.72rem; line-height: 1.25; text-align: left; }
+.matrice.stampabile th[scope='row'] { text-align: left; padding: 6px 8px; font-weight: 700; line-height: 1.2; min-width: 0; overflow-wrap: break-word; hyphens: auto; }
+/* Sul telefono il cartello non ci sta: scorre di lato; su tablet, PC e carta è a tutta larghezza. */
+.cartello-scorre { max-width: 100%; overflow-x: auto; }
+.cartello-scorre .matrice.stampabile { min-width: 600px; }
+@media print { .cartello-scorre { overflow: visible; } .cartello-scorre .matrice.stampabile { min-width: 0; } }
+.matrice.stampabile th[scope='row'] small { display: block; font-weight: 400; font-size: 0.78em; color: #444; }
+.matrice.stampabile td { color: #B7426F; font-size: 1.15rem; line-height: 1; }
+.matrice.stampabile tbody tr:nth-child(even) th, .matrice.stampabile tbody tr:nth-child(even) td { background: #F3F4FA; }
+@media print { .matrice.stampabile tr { break-inside: avoid; } .matrice.stampabile th, .matrice.stampabile td { -webkit-print-color-adjust: exact; print-color-adjust: exact; } }
 .legenda { font-size: 0.85rem; color: #333; }
 .scheda-stampa { break-inside: avoid; border-bottom: 1px solid #ccc; padding-bottom: 8px; }
 .scheda-stampa h3 { margin: 0 0 4px; font: 1.1rem/1.2 'Luckiest Guy', sans-serif; text-transform: uppercase; }
@@ -462,7 +475,7 @@ input.corto { width: 80px; }
 .cassa-menu, .cassa-foglio { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; display: flex; flex-direction: column; gap: 10px; padding: 12px 16px max(16px, env(safe-area-inset-bottom)); background: var(--sfondo); overflow-y: auto; box-shadow: 0 -4px 24px rgb(0 0 0 / 0.25); }
 .cassa-menu { top: 0; padding-top: max(12px, env(safe-area-inset-top)); }
 .cassa-foglio { max-height: 85vh; border-radius: 16px 16px 0 0; background: var(--scheda); }
-.foglio-testa { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 1.1rem; }
+.cassa-foglio-testa { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 1.1rem; }
 @media (min-width: 700px) {
   .cassa-menu, .cassa-foglio { left: auto; width: min(520px, 100%); }
   .cassa-foglio { border-radius: 16px 0 0 0; }
