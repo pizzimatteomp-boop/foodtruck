@@ -8,11 +8,23 @@ import type { Ingrediente, Prodotto } from '../foodcost/modello';
 import { costruisciMenu, stessoMenu, type VoceMenu } from '../menu/menu';
 import { pubblicaMenu, useMenuPubblicato } from '../menu/menu.db';
 import { svgQr } from '../menu/qr';
+import { configPer } from '../firebase/config';
 import { euro } from './formato';
 import { LogoV } from './LogoV';
 import { Segmenti } from './Segmenti';
 
-export const indirizzoMenu = () => `${location.origin}/#/menu`;
+/**
+ * Indirizzo pubblico del menu. Nell'app Android la pagina gira su «https://localhost»
+ * (interno al telefono): il QR deve portare al sito pubblico del progetto Firebase.
+ */
+export function indirizzoMenuPer(origine: string, progetto: string): string {
+  const host = (() => { try { return new URL(origine).hostname; } catch { return ''; } })();
+  const base = !/^https?:/.test(origine) || host === 'localhost' || host === '' ? `https://${progetto}.web.app` : origine;
+  return `${base}/#/menu`;
+}
+
+const progettoMenu = configPer(import.meta.env.VITE_AMBIENTE === 'produzione' ? 'produzione' : 'prova').projectId;
+export const indirizzoMenu = () => indirizzoMenuPer(location.origin, progettoMenu);
 
 function Qr({ dimensione }: { dimensione: string }) {
   const svg = useMemo(() => svgQr(indirizzoMenu(), 'QR code del menu'), []);
