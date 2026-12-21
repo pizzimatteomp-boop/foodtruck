@@ -9,6 +9,7 @@ import { casseDelPeriodo, csvReport, descriviPeriodo, giornoIt, nomeFileReport, 
 import { useDatiReport } from '../resoconto/report.db';
 import { condividiFile } from './condividi';
 import { euro } from './formato';
+import { FoglioAutomatico } from './FoglioPiano';
 import { useCosti } from './Resoconto';
 
 const e = (cent: number) => euro(cent / 100);
@@ -44,6 +45,7 @@ export function Report({ db }: { db: Firestore }) {
 
   return (
     <section class="scheda" aria-label="Report">
+      <FoglioAutomatico db={db} />
       <h1>Report</h1>
       <div class="report-filtri">
         <label class="campo"><span>Periodo</span>

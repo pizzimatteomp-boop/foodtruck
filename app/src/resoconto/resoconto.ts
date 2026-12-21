@@ -51,7 +51,8 @@ export interface Resoconto {
   incompleti: string[];
 }
 
-const netto = (lordoCent: number, aliquota: string) => {
+/** Centesimi senza IVA di un importo lordo (aliquota in %, «N2»… = senza IVA). */
+export const netto = (lordoCent: number, aliquota: string) => {
   const a = Number(aliquota);
   return Number.isFinite(a) ? Math.round(lordoCent / (1 + a / 100)) : lordoCent;
 };

@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { Acquisto } from '../foodcost/modello';
 import type { DocFattura } from '../fatture/piano';
-import { controllaIndirizzo, ErroreFoglio, impronta, INTESTAZIONE, leggiRisposta, preparaInvio, righeExtra, righeFatturate } from './foglio';
+import { scontrinoAnnullo, scontrinoVendita } from '../cassa/archivio';
+import { erroreHttp } from '../ui/foglioRete';
+import { controllaIndirizzo, ErroreFoglio, impronta, INTESTAZIONE, INTESTAZIONE_INCASSI, leggiRisposta, preparaInvio, righeExtra, righeFatturate, righeIncassi, SCHEDA_INCASSI } from './foglio';
 import type { Spesa } from './spese';
 
 const spese: Spesa[] = [
@@ -69,5 +71,43 @@ describe('invio', () => {
     expect(() => leggiRisposta('{"ok":false,"errore":"anno mancante"}')).toThrow('anno mancante');
     expect(() => leggiRisposta('{"ok":false}')).toThrow('rifiutato i dati.');
     expect(() => leggiRisposta('<html>accedi</html>')).toThrow('controlla l\'indirizzo');
+  });
+});
+
+describe('scheda «Incassi» (cassa senza IVA)', () => {
+  const K = { prodotto: 'k', descrizione: 'Kebab', quantita: 2, centesimi: 1200, aliquota: '10' as const };
+  const A = { descrizione: 'Acqua', quantita: 1, centesimi: 150, aliquota: '22' as const };
+  const v = (id: string, giorno: string, o: { evento?: string; ambiente?: 'agenzia' | 'simulatore'; righe?: (typeof K | typeof A)[] } = {}) =>
+    scontrinoVendita({ idtrx: id, progressivo: `P${id}`, righe: o.righe ?? [K, A], pagamento: 'contanti', ambiente: o.ambiente ?? 'agenzia', cassa: 'Furgone', giorno, evento: o.evento ?? 'ev1' });
+
+  it('una riga per giorno ed evento, aliquote sommate, solo scontrini veri, annullati esclusi', () => {
+    const sbagliato = v('3', '2027-06-13');
+    const annullo = scontrinoAnnullo(sbagliato, { idtrx: '4', progressivo: 'P4', cassa: 'Furgone', giorno: '2027-06-14' });
+    const scontrini = [
+      v('1', '2027-06-13'), v('2', '2027-06-13', { righe: [K] }), sbagliato, annullo,
+      v('5', '2027-06-13', { evento: 'ev2', righe: [A] }), v('6', '2027-06-14', { ambiente: 'simulatore' }), v('7', '2026-12-31'),
+    ];
+    const r = righeIncassi(scontrini, '2027', (id) => (id === 'ev1' ? 'Festival X' : 'Mercato Y'));
+    // 13/6 Festival X: kebab 2×12 ×2 scontrini = 48 € (netto 4800/1,1 = 4364 cent) + acqua 1,50 (netto 150/1,22 = 123 cent)
+    expect(r).toEqual([
+      ['2027-06-13', 'Festival X', 49.5, 49.5 - 44.87, 44.87, 'Cassa (app)', '2027-06-13|ev1'],
+      ['2027-06-13', 'Mercato Y', 1.5, 0.27, 1.23, 'Cassa (app)', '2027-06-13|ev2'],
+    ].map((x) => x.map((y) => (typeof y === 'number' ? expect.closeTo(y, 2) : y))));
+    expect(INTESTAZIONE_INCASSI).toHaveLength(r[0]!.length);
+  });
+
+  it('nell\'invio solo se c\'è; l\'impronta cambia con gli incassi', () => {
+    expect(Object.keys(preparaInvio('k', '2027', [], []).schede)).not.toContain(SCHEDA_INCASSI);
+    const i = preparaInvio('k', '2027', [], [], [['2027-06-13', 'X', 10, 0.91, 9.09, 'Cassa (app)', 'a']]);
+    expect(i.schede[SCHEDA_INCASSI]).toHaveLength(1);
+    expect(impronta(i)).not.toBe(impronta(preparaInvio('k', '2027', [], [], [])));
+  });
+
+  it('errori del collegamento spiegati', () => {
+    expect(erroreHttp(403).message).toContain('Chiunque');
+    expect(erroreHttp(401).message).toContain('Chiunque');
+    expect(erroreHttp(404).message).toContain('/exec');
+    expect(erroreHttp(500).message).toContain('500');
+    expect(() => leggiRisposta('<!DOCTYPE html><html>Accedi</html>')).toThrow('Chiunque');
   });
 });

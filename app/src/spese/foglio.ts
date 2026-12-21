@@ -7,6 +7,8 @@
 import type { Acquisto } from '../foodcost/modello';
 import { eNotaDiCredito } from '../fatture/fatturapa';
 import type { DocFattura } from '../fatture/piano';
+import type { ScontrinoArchivio } from '../cassa/archivio';
+import { netto as nettoIva } from '../resoconto/resoconto';
 import { categoria, PAGAMENTI, type Spesa } from './spese';
 
 export const INTESTAZIONE = ['Data', 'Voce del piano', 'Categoria', 'Descrizione', 'Fornitore/Persona', 'Importo lordo', 'Aliquota', 'IVA', 'Importo netto', 'Pagamento', 'Evento', 'Fonte', 'ID'] as const;
@@ -15,6 +17,11 @@ export type Riga = [string, string, string, string, string, number, number | '',
 
 export const SCHEDA_FATTURATE = 'Spese fatturate';
 export const SCHEDA_EXTRA = 'Spese extra fattura';
+export const SCHEDA_INCASSI = 'Incassi';
+
+/** Scheda «Incassi»: l'app scrive le colonne A–G; da I in poi le «Entrate extra» che Matteo scrive a mano. */
+export const INTESTAZIONE_INCASSI = ['Data', 'Evento', 'Importo lordo', 'IVA', 'Importo netto', 'Fonte', 'ID'] as const;
+export type RigaIncasso = [string, string, number, number, number, string, string];
 
 const euro = (cent: number) => cent / 100;
 const c = (v: number) => Math.round(v * 100);
@@ -73,10 +80,35 @@ export function righeFatturate(fatture: readonly (DocFattura & { id: string })[]
   }).sort((x, y) => x[0].localeCompare(y[0]) || x[12].localeCompare(y[12]));
 }
 
-export interface Invio { chiave: string; anno: string; schede: Record<string, Riga[]> }
+/**
+ * Incassi della cassa senza IVA: una riga per giorno ed evento, con le aliquote già sommate.
+ * Solo scontrini veri (Agenzia); le vendite annullate sono escluse anche se l'annullo è di un altro giorno.
+ * L'IVA si toglie riga per riga dello scontrino con la sua aliquota, come nel Report.
+ */
+export function righeIncassi(scontrini: readonly ScontrinoArchivio[], anno: string, nomeEvento: (id: string) => string): RigaIncasso[] {
+  const veri = scontrini.filter((s) => s.ambiente === 'agenzia');
+  const annullati = new Set(veri.filter((s) => s.tipo === 'A' && s.idtrxOriginale).map((s) => s.idtrxOriginale!));
+  const gruppi = new Map<string, { giorno: string; evento: string; lordo: number; netto: number }>();
+  for (const s of veri) {
+    if (s.tipo !== 'V' || annullati.has(s.idtrx) || !nelPeriodo(s.giorno, anno)) continue;
+    const k = `${s.giorno}|${s.evento}`;
+    const g = gruppi.get(k) ?? { giorno: s.giorno, evento: s.evento, lordo: 0, netto: 0 };
+    for (const r of s.righe) {
+      const lordo = Math.round(r.quantita * r.prezzo * 100);
+      g.lordo += lordo;
+      g.netto += nettoIva(lordo, r.aliquota);
+    }
+    gruppi.set(k, g);
+  }
+  return [...gruppi.entries()].map(([k, g]): RigaIncasso => [
+    g.giorno, nomeEvento(g.evento), euro(g.lordo), euro(g.lordo - g.netto), euro(g.netto), 'Cassa (app)', k,
+  ]).sort((x, y) => x[0].localeCompare(y[0]) || x[1].localeCompare(y[1], 'it'));
+}
 
-export function preparaInvio(chiave: string, anno: string, fatturate: Riga[], extra: Riga[]): Invio {
-  return { chiave, anno, schede: { [SCHEDA_FATTURATE]: fatturate, [SCHEDA_EXTRA]: extra } };
+export interface Invio { chiave: string; anno: string; schede: Record<string, (Riga | RigaIncasso)[]> }
+
+export function preparaInvio(chiave: string, anno: string, fatturate: Riga[], extra: Riga[], incassi?: RigaIncasso[]): Invio {
+  return { chiave, anno, schede: { [SCHEDA_FATTURATE]: fatturate, [SCHEDA_EXTRA]: extra, ...(incassi ? { [SCHEDA_INCASSI]: incassi } : {}) } };
 }
 
 /** Impronta del contenuto (senza la chiave), per non rimandare righe uguali. */
@@ -103,7 +135,12 @@ export function controllaIndirizzo(url: string): string {
 /** Risposta dell'Apps Script: {ok: true, righe: {scheda: n}} oppure {ok: false, errore}. */
 export function leggiRisposta(testo: string): Record<string, number> {
   let r: unknown;
-  try { r = JSON.parse(testo); } catch { throw new ErroreFoglio('Il foglio non ha risposto come previsto: controlla l\'indirizzo.'); }
+  try { r = JSON.parse(testo); } catch {
+    if (/^\s*</.test(testo)) {
+      throw new ErroreFoglio('Google ha risposto con una pagina invece che con i dati: controlla l\'indirizzo e, nella distribuzione dello script, «Chi ha accesso: Chiunque» (non «Chiunque con account Google»).');
+    }
+    throw new ErroreFoglio('Il foglio non ha risposto come previsto: controlla l\'indirizzo.');
+  }
   const x = r as { ok?: boolean; errore?: string; righe?: Record<string, number> };
   if (!x.ok) throw new ErroreFoglio(x.errore === 'chiave' ? 'Chiave sbagliata: deve essere uguale a quella scritta nello script.' : `Il foglio ha rifiutato i dati${x.errore ? `: ${x.errore}` : ''}.`);
   return x.righe ?? {};
