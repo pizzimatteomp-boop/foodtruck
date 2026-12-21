@@ -14,6 +14,6 @@ export function useCollegamento(db: Firestore): Collegamento | null | undefined 
 
 export async function salvaCollegamento(db: Firestore, url: string, chiave: string): Promise<void> {
   const k = chiave.trim();
-  if (k.length < 12 || k.length > 100) throw new ErroreFoglio('La chiave deve avere da 12 a 100 caratteri (la stessa scritta nello script).');
+  if (k.length < 12 || k.length > 100) throw new ErroreFoglio('La chiave deve avere da 12 a 100 caratteri.');
   await setDoc(doc(db, 'impostazioni', 'foglio'), { url: controllaIndirizzo(url), chiave: k });
 }

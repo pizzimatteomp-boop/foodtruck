@@ -67,7 +67,8 @@ describe('invio', () => {
   it('risposta dello script', () => {
     expect(leggiRisposta('{"ok":true,"righe":{"Spese fatturate":3}}')).toEqual({ 'Spese fatturate': 3 });
     expect(leggiRisposta('{"ok":true}')).toEqual({});
-    expect(() => leggiRisposta('{"ok":false,"errore":"chiave"}')).toThrow('Chiave sbagliata');
+    expect(() => leggiRisposta('{"ok":false,"errore":"chiave"}')).toThrow('versione vecchia');
+    expect(() => leggiRisposta('{"ok":false,"errore":"chiave","versione":3}')).toThrow('azzeraChiave');
     expect(() => leggiRisposta('{"ok":false,"errore":"anno mancante"}')).toThrow('anno mancante');
     expect(() => leggiRisposta('{"ok":false}')).toThrow('rifiutato i dati.');
     expect(() => leggiRisposta('<html>accedi</html>')).toThrow('controlla l\'indirizzo');

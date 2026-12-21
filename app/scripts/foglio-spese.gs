@@ -10,18 +10,40 @@
  *
  * Come si installa (una volta, dal computer):
  *  1. Apri il foglio «PIANO FINANZIARIO 2027» → Estensioni → Apps Script.
- *  2. Cancella quello che c'è, incolla tutto questo file, scrivi una chiave tua al posto di
- *     CAMBIAMI (almeno 12 caratteri, es. tre parole a caso) e salva.
+ *  2. Cancella quello che c'è, incolla tutto questo file e salva (icona del dischetto).
+ *     Non c'è niente da modificare: la chiave la sceglie l'app (vedi sotto).
  *  3. Distribuisci → Nuova distribuzione → tipo «App web»:
  *     «Esegui come: me», «Chi ha accesso: Chiunque» → Distribuisci → autorizza col tuo account
  *     (se Google dice «app non verificata»: Avanzate → Vai a … (non sicuro) → Consenti).
  *     Per aggiornare lo script dopo: Distribuisci → Gestisci distribuzioni → ✏️ → Versione: Nuova versione
  *     → Distribuisci (l'indirizzo resta lo stesso).
- *  4. Copia l'«URL dell'app web» (finisce con /exec) e incollalo nell'app VegMan, pagina Spese,
- *     riquadro «Piano finanziario (Google)», insieme alla stessa chiave.
- * Senza la chiave giusta lo script non scrive nulla.
+ *  4. Prova: apri l'«URL dell'app web» (finisce con /exec) nel browser. Deve dire
+ *     «VegMan: collegamento attivo · versione 3». Se dice altro, la distribuzione è vecchia: rifai il punto 3.
+ *  5. Incolla l'URL nell'app VegMan, pagina Spese, riquadro «Piano finanziario (Google)», con una chiave
+ *     inventata (almeno 12 caratteri) e premi «Collega» e poi «Aggiorna il foglio ora».
+ *     Al primo invio lo script ricorda quella chiave; dopo accetta solo quella.
+ *     Per cambiarla: qui in Apps Script scegli la funzione «azzeraChiave» in alto e premi ▶ Esegui,
+ *     poi ricollega l'app con la chiave nuova.
  */
-const CHIAVE = 'CAMBIAMI';
+const VERSIONE = 3;
+const PROPRIETA_CHIAVE = 'vegman-chiave';
+
+/** Chiave ricordata al primo invio (nelle proprietà dello script, non nel codice). */
+function chiaveGiusta(inviata) {
+  const p = PropertiesService.getScriptProperties();
+  const salvata = p.getProperty(PROPRIETA_CHIAVE);
+  if (!salvata) {
+    if (typeof inviata !== 'string' || inviata.length < 12) return false;
+    p.setProperty(PROPRIETA_CHIAVE, inviata);
+    return true;
+  }
+  return inviata === salvata;
+}
+
+/** Da eseguire a mano in Apps Script per scegliere una chiave nuova. */
+function azzeraChiave() {
+  PropertiesService.getScriptProperties().deleteProperty(PROPRIETA_CHIAVE);
+}
 const SPESE = ['Data', 'Voce del piano', 'Categoria', 'Descrizione', 'Fornitore/Persona', 'Importo lordo', 'Aliquota', 'IVA', 'Importo netto', 'Pagamento', 'Evento', 'Fonte', 'ID'];
 /** Per scheda: intestazione, colonne in euro (da 1), colonna dell'aliquota (0 = nessuna). */
 const SCHEDE = {
@@ -35,7 +57,7 @@ function doPost(e) {
   lock.waitLock(30000);
   try {
     const dati = JSON.parse(e.postData.contents);
-    if (CHIAVE === 'CAMBIAMI' || dati.chiave !== CHIAVE) return risposta({ ok: false, errore: 'chiave' });
+    if (!chiaveGiusta(dati.chiave)) return risposta({ ok: false, errore: 'chiave', versione: VERSIONE });
     const anno = String(dati.anno || '');
     if (!/^\d{4}$/.test(anno)) return risposta({ ok: false, errore: 'anno mancante' });
     const foglio = SpreadsheetApp.getActiveSpreadsheet();
@@ -48,7 +70,7 @@ function doPost(e) {
       if (!Array.isArray(nuove)) return risposta({ ok: false, errore: 'dati non validi' });
       righe[nome] = riscrivi(foglio, nome, anno, nuove, nome === 'Spese fatturate' ? fornitori : null);
     }
-    return risposta({ ok: true, righe: righe });
+    return risposta({ ok: true, righe: righe, versione: VERSIONE });
   } catch (err) {
     return risposta({ ok: false, errore: String(err && err.message || err) });
   } finally {
@@ -56,9 +78,9 @@ function doPost(e) {
   }
 }
 
-/** Prova dal browser: apre l'indirizzo /exec e deve rispondere «VegMan: collegamento attivo». */
+/** Prova dal browser: apre l'indirizzo /exec e deve rispondere «VegMan: collegamento attivo · versione 3». */
 function doGet() {
-  return ContentService.createTextOutput('VegMan: collegamento attivo');
+  return ContentService.createTextOutput('VegMan: collegamento attivo · versione ' + VERSIONE);
 }
 
 function risposta(o) {

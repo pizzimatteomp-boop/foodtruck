@@ -141,7 +141,12 @@ export function leggiRisposta(testo: string): Record<string, number> {
     }
     throw new ErroreFoglio('Il foglio non ha risposto come previsto: controlla l\'indirizzo.');
   }
-  const x = r as { ok?: boolean; errore?: string; righe?: Record<string, number> };
-  if (!x.ok) throw new ErroreFoglio(x.errore === 'chiave' ? 'Chiave sbagliata: deve essere uguale a quella scritta nello script.' : `Il foglio ha rifiutato i dati${x.errore ? `: ${x.errore}` : ''}.`);
+  const x = r as { ok?: boolean; errore?: string; righe?: Record<string, number>; versione?: number };
+  if (!x.ok && x.errore === 'chiave') {
+    throw new ErroreFoglio(x.versione
+      ? 'Chiave diversa da quella che lo script ricorda: ricollega con la stessa chiave del primo invio, oppure in Apps Script esegui «azzeraChiave» e ricollega con una chiave nuova.'
+      : 'Lo script distribuito è la versione vecchia: incolla quello nuovo, poi Distribuisci → Gestisci distribuzioni → ✏️ → Versione: Nuova versione → Distribuisci. Aprendo l\'indirizzo /exec nel browser deve dire «versione 3».');
+  }
+  if (!x.ok) throw new ErroreFoglio(`Il foglio ha rifiutato i dati${x.errore ? `: ${x.errore}` : ''}.`);
   return x.righe ?? {};
 }

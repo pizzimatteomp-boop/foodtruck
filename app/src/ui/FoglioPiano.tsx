@@ -136,7 +136,7 @@ export function CollegamentoFoglio({ db }: { db: Firestore }) {
           <label class="campo"><span>Indirizzo dell'app web (Apps Script, finisce con /exec)</span>
             <input aria-label="Indirizzo del foglio" inputMode="url" value={modulo.url} onInput={(x) => setModulo({ ...modulo, url: x.currentTarget.value })} />
           </label>
-          <label class="campo"><span>Chiave (la stessa scritta nello script)</span>
+          <label class="campo"><span>Chiave (inventala tu, almeno 12 caratteri: lo script la ricorda al primo invio)</span>
             <input aria-label="Chiave del foglio" type="password" autoComplete="off" value={modulo.chiave} onInput={(x) => setModulo({ ...modulo, chiave: x.currentTarget.value })} />
           </label>
           <div class="comandi"><button type="submit" class="primario">Collega</button></div>
