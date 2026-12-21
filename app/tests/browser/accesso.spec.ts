@@ -1118,8 +1118,9 @@ test('spese senza fattura: registrazione (importo pagato per intero, IVA non sca
   await foglio.getByLabel('Indirizzo del foglio').fill('https://script.google.com/macros/s/PROVA_123/exec');
   await foglio.getByRole('button', { name: 'Collega' }).click();
   await foglio.getByRole('button', { name: /Aggiorna il foglio ora/ }).click();
-  await expect(foglio.getByRole('status')).toHaveText('Foglio aggiornato: 1 fatture e 2 spese senza fattura del 2026.');
+  await expect(foglio.getByRole('status')).toHaveText('Foglio aggiornato: 1 fatture, 2 spese senza fattura e 0 giornate di incassi del 2026.');
   const ultimo = inviati.at(-1)!;
+  expect(ultimo.schede['Incassi']).toEqual([]);
   expect(ultimo.chiave).toBe('chiave-di-prova-123');
   expect(ultimo.anno).toBe('2026');
   const carburante = ultimo.schede['Spese extra fattura']!.find((r) => r[1] === 'Carburante')!;
